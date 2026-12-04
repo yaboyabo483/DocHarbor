@@ -73,40 +73,50 @@ class _ShellPageState extends ConsumerState<ShellPage> {
       return RepoSetupPage(onSubmit: (url) => applyRepoUrl(ref, url));
     }
 
-    // 失败态也要留在壳里：底部导航必须可用，否则用户连设置/测速都进不去
+    // 失败态也要留在壳里：底部导航必须可用，否则用户连设置/测速都进不去。
+    //
+    // 注意：只有「阅读」标签显示全屏错误/骨架。切到设置等标签时必须真的渲染对应页面，
+    // 否则首次拉树失败时点「设置」body 仍然是错误页，看起来就是设置打不开——
+    // 首启弱网下 GitHub 直连不通，这一条几乎必然触发。
     final failed = controller.phase == BootPhase.failed && !controller.hasTree;
     final loadingSkeleton = !failed && !controller.hasTree &&
         (controller.phase.isLoading || controller.phase == BootPhase.idle);
-    final body = failed
-        ? ErrorState(
-            message: '打不开这个资料库',
-            detail: controller.fatalError ?? '网络不可达，也没有本地缓存',
-            onRetry: () => controller.boot(),
-            secondaryLabel: '去设置',
-            onSecondary: () => setState(() => _tab = 4),
-          )
-        : loadingSkeleton
-            ? (wide
-                ? const Row(
-                    children: [
-                      SizedBox(width: 280, child: SkeletonList(rows: 12)),
-                      VerticalDivider(width: 1),
-                      Expanded(child: SkeletonReading()),
-                    ],
-                  )
-                : const SkeletonList(rows: 14))
-            : wide
-                ? (_tab == 0
-                    ? _WideBody(onOpenDoc: _openDoc)
-                    : _WideTabBody(
-                        tab: _tab,
-                        onOpenDoc: _openDoc,
-                        onBack: () {
-                          setState(() => _tab = 0);
-                          context.go('/');
-                        },
-                      ))
-                : _NarrowBody(tab: _tab, onTab: (i) => setState(() => _tab = i), onOpenDoc: _openDoc);
+
+    Widget tabBody() => wide
+        ? (_tab == 0
+            ? _WideBody(onOpenDoc: _openDoc)
+            : _WideTabBody(
+                tab: _tab,
+                onOpenDoc: _openDoc,
+                onBack: () {
+                  setState(() => _tab = 0);
+                  context.go('/');
+                },
+              ))
+        : _NarrowBody(tab: _tab, onTab: (i) => setState(() => _tab = i), onOpenDoc: _openDoc);
+
+    final Widget body;
+    if (failed && _tab == 0) {
+      body = ErrorState(
+        message: '打不开这个资料库',
+        detail: controller.fatalError ?? '网络不可达，也没有本地缓存',
+        onRetry: () => controller.boot(),
+        secondaryLabel: '去设置',
+        onSecondary: () => setState(() => _tab = 4),
+      );
+    } else if (loadingSkeleton && _tab == 0) {
+      body = wide
+          ? const Row(
+              children: [
+                SizedBox(width: 280, child: SkeletonList(rows: 12)),
+                VerticalDivider(width: 1),
+                Expanded(child: SkeletonReading()),
+              ],
+            )
+          : const SkeletonList(rows: 14);
+    } else {
+      body = tabBody();
+    }
 
     return SpeedWatcher(
       child: Scaffold(

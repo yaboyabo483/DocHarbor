@@ -11,7 +11,7 @@
 [![Flutter](https://img.shields.io/badge/Flutter-3.50-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
 [![Platform](https://img.shields.io/badge/Windows%20%7C%20Android-x64%20%2F%20arm64-2B3A8F)](#安装)
 [![CI](https://github.com/yaboyabo483/DocHarbor/actions/workflows/ci.yml/badge.svg)](https://github.com/yaboyabo483/DocHarbor/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/tests-86%20passed-2ea44f)](test)
+[![Tests](https://img.shields.io/badge/tests-90%20passed-2ea44f)](test)
 [![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange)](LICENSE)
 
 </div>
@@ -74,7 +74,7 @@ DocHarbor 把这类仓库当成一本书来读：
 ## 安装
 
 发行包在 [Releases](https://github.com/yaboyabo483/DocHarbor/releases/latest)：
-`DocHarbor-1.0.6-windows-x64-portable.zip` / `docharbor-1.0.6.apk`。
+`DocHarbor-1.0.7-windows-x64-portable.zip` / `docharbor-1.0.7.apk`。
 
 ### Windows（便携版）
 
@@ -89,8 +89,12 @@ DocHarbor 把这类仓库当成一本书来读：
 ### 首次启动
 
 1. 粘贴一个 GitHub 仓库地址（`https://github.com/owner/repo`，也接受 `owner/repo`）
-2. （建议）设置 → **GitHub Token**：匿名只有 60 次/小时，填个只读 Token 提升到 5000 次/小时
-3. （建议）点顶部节点芯片 → 立即测速 → 选综合延迟最低的那个
+2. **测速选节点**：自动测一轮，按综合延迟升序挑一个（可跳过，保持直连）
+3. **解析目录**：欢迎页会显示三步骤进度，目录解析完成后自动进入书架
+4. （建议）设置 → **GitHub Token**：匿名只有 60 次/小时，填个只读 Token 提升到 5000 次/小时
+
+> 测速排在解析前面是有意的：国内直连 GitHub 经常不通，先选好节点，目录才拉得下来。
+> 解析失败时会停在欢迎页，可以重试或先进入书架（设置里换仓库 / 填 Token）。
 
 ## 使用
 
@@ -241,7 +245,7 @@ SNI、证书校验全部保持原域名。实测：只把裸 Socket 交回去、
 ## 测试
 
 ```
-flutter test   →  86 passed
+flutter test   →  90 passed
 ```
 
 覆盖：锚点生成（含中文与重名）、链接解析（`./` `../` 根路径 大小写 断链 越界）、

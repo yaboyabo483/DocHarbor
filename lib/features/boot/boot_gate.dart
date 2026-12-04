@@ -5,19 +5,24 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/app.dart';
 import '../../app/providers.dart';
+import '../../core/config/config_store.dart';
 import '../../core/io/logging.dart';
 import '../../core/store/meta_store.dart';
 import '../../domain/models/speed_record.dart';
 import '../common/widgets.dart';
 import '../speed/speed_ui.dart';
+import 'welcome_page.dart';
 
-/// 首次启动引导（§4.3.2）：全屏测速 → 节点选择 → 主界面。
+/// 首次启动引导（§4.3.2），顺序固定为：
 ///
-/// 踩过的三个坑，全部在这里兜住：
-/// 1. 测速页占据了整个 children 时，GoRouter 的 Navigator 根本没建出来，
-///    rootNavigatorKey 拿不到上下文，选择框弹不出来 → 所以先切回主界面再弹。
-/// 2. showDialog 的 builder 不提供 Material，必须自己套 Dialog。
-/// 3. 弹窗任何异常都不能让流程卡死，catch 后直接进主界面。
+/// **仓库 → 测速选节点 → 解析目录 → 书架**
+///
+/// 测速必须排在解析前面：国内直连 GitHub 经常不通，先把节点选好，目录才拉得下来。
+/// 解析期间不再直接掉进首页，而是停在欢迎页（三步进度），加载完再进书架。
+///
+/// 旧实现只在 initState 判断一次"仓库是否为空"：首启仓库为空 → 直接放行到欢迎页；
+/// 用户提交仓库后 BootGate 不再重新判断，于是永远跳过测速，直接掉进首页
+/// （首次拉树失败时首页还是错误页，设置也进不去）。现在监听配置变化并显式分步。
 class BootGate extends ConsumerStatefulWidget {
   const BootGate({super.key, required this.child});
 
@@ -27,51 +32,89 @@ class BootGate extends ConsumerStatefulWidget {
   ConsumerState<BootGate> createState() => _BootGateState();
 }
 
+enum _GateStep { deciding, welcome, speed, done }
+
 class _BootGateState extends ConsumerState<BootGate> {
-  bool? _needsSpeedTest;
+  _GateStep _step = _GateStep.deciding;
+  bool _journeyRunning = false;
+  bool _journeyDone = false;
+  String _lastUrl = '';
+
+  static const String _speedDoneKey = 'speed_first_run_done';
+  static const String _parseDoneKey = 'parse_first_run_done';
 
   @override
   void initState() {
     super.initState();
-    _init();
+    _lastUrl = ref.read(configStoreProvider).value.repo.url.trim();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _bootstrap());
   }
 
-  Future<void> _init() async {
+  // ---- 初始判定 ----
+
+  Future<void> _bootstrap() async {
     final services = ref.read(servicesProvider);
 
-    // 没有仓库：直接放行到 ShellPage，由它在 Navigator 内部渲染欢迎页。
-    // 不能在这里渲染——MaterialApp.builder 在 Navigator 之上，TextField 的选区浮层会拿不到 Overlay。
-    if (services.config.value.repo.url.trim().isEmpty) {
-      if (!mounted) return;
-      setState(() => _needsSpeedTest = false);
+    if (_lastUrl.isEmpty) {
+      // 没有仓库：交给 ShellPage 在 Navigator 内部渲染欢迎页。
+      _setStep(_GateStep.done);
       return;
     }
 
-    // 这段全是"读本地状态"的 best-effort：任何一步炸了都不该把用户挡在骨架屏上
-    var needSpeed = false;
-    try {
-      final done = await services.store.meta('speed_first_run_done') == '1';
-      final hasHistory = (await services.speed.loadLatest()) != null;
-      needSpeed = !done && !hasHistory && services.config.value.accel.enabled;
-    } catch (_) {
-      needSpeed = false;
-    }
-
+    final needSpeed = await _speedPending();
+    final needParse = await _parsePending();
     if (!mounted) return;
-    setState(() => _needsSpeedTest = needSpeed);
 
-    if (!needSpeed) {
-      await services.controller.boot();
+    if (!needSpeed && !needParse) {
+      _journeyDone = true;
+      _setStep(_GateStep.done);
+      unawaited(services.controller.boot());
+      return;
     }
+    if (needSpeed) {
+      _startSpeed();
+      return;
+    }
+    await _startParse();
+  }
+
+  Future<bool> _speedPending() async {
+    final services = ref.read(servicesProvider);
+    if (!services.config.value.accel.enabled) return false;
+    try {
+      if (await services.store.meta(_speedDoneKey) == '1') return false;
+      return (await services.speed.loadLatest()) == null;
+    } catch (e) {
+      Log.w('boot', '读取首启测速状态失败：$e');
+      return false;
+    }
+  }
+
+  Future<bool> _parsePending() async {
+    try {
+      return await ref.read(servicesProvider).store.meta(_parseDoneKey) != '1';
+    } catch (e) {
+      Log.w('boot', '读取首启解析状态失败：$e');
+      return false;
+    }
+  }
+
+  // ---- 第二步：测速 ----
+
+  void _startSpeed() {
+    if (!mounted) return;
+    _journeyRunning = true;
+    _setStep(_GateStep.speed);
   }
 
   Future<void> _finishFirstRun(List<SpeedCandidate> ranked, {bool skipped = false}) async {
     final services = ref.read(servicesProvider);
+    _journeyDone = true;
 
-    // 先切回主界面：这样 Navigator 才存在，选择框才有地方弹，同时用户看到的是骨架而不是黑屏
-    if (mounted) setState(() => _needsSpeedTest = false);
-    unawaited(services.controller.boot());
+    // 先切回主界面：这样 Navigator 才存在，选择框才有地方弹
+    _setStep(_GateStep.done);
     await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
 
     if (!skipped && ranked.isNotEmpty) {
       final navContext = rootNavigatorKey.currentContext;
@@ -93,24 +136,128 @@ class _BootGateState extends ConsumerState<BootGate> {
       }
     }
 
+    // 测速这一步算完成；即使后面目录解析失败，也不要每次启动重新测速
     try {
-      await services.store.setMeta('speed_first_run_done', '1');
+      await services.store.setMeta(_speedDoneKey, '1');
     } catch (_) {}
-    Log.i('boot', '首次引导结束（跳过=$skipped，候选=${ranked.length}）');
+    Log.i('boot', '首启测速结束（跳过=$skipped，候选=${ranked.length}）');
+
+    _journeyRunning = false;
+    await _startParse();
   }
+
+  // ---- 第三步：解析目录（欢迎页停留在这里） ----
+
+  Future<void> _startParse() async {
+    final services = ref.read(servicesProvider);
+    _journeyRunning = true;
+    _setStep(_GateStep.welcome);
+
+    try {
+      await services.controller.boot();
+    } catch (e, st) {
+      Log.e('boot', '首启加载目录异常', e, st);
+    }
+    if (!mounted) {
+      _journeyRunning = false;
+      return;
+    }
+
+    if (services.controller.hasTree) {
+      try {
+        await services.store.setMeta(_parseDoneKey, '1');
+      } catch (_) {}
+      // 让用户看到"目录已就绪"再走
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+    }
+    _journeyRunning = false;
+    if (!mounted) return;
+    if (services.controller.hasTree && _step == _GateStep.welcome) {
+      _setStep(_GateStep.done);
+    }
+  }
+
+  Future<void> _retryBoot() async {
+    final services = ref.read(servicesProvider);
+    try {
+      await services.controller.boot();
+    } catch (e, st) {
+      Log.e('boot', '重试加载目录失败', e, st);
+    }
+    if (!mounted) return;
+    if (services.controller.hasTree) {
+      try {
+        await services.store.setMeta(_parseDoneKey, '1');
+      } catch (_) {}
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      if (mounted && _step == _GateStep.welcome) _setStep(_GateStep.done);
+    }
+  }
+
+  /// 解析太慢时先放行到书架：boot 仍在后台跑，成功后会自己刷新首页。
+  void _skipParse() {
+    if (!mounted) return;
+    _setStep(_GateStep.done);
+  }
+
+  void _setStep(_GateStep step) {
+    if (!mounted || _step == step) return;
+    setState(() => _step = step);
+  }
+
+  /// 用户在设置里换仓库（或清空后重新填）时重新判断首启流程。
+  Future<void> _onRepoChanged() async {
+    final needSpeed = await _speedPending();
+    if (!mounted) return;
+    if (needSpeed) {
+      _startSpeed();
+      return;
+    }
+    final needParse = await _parsePending();
+    if (!mounted) return;
+    if (!needParse) {
+      _journeyDone = true;
+      _setStep(_GateStep.done);
+      unawaited(ref.read(servicesProvider).controller.boot());
+      return;
+    }
+    await _startParse();
+  }
+
+  // ---- UI ----
 
   @override
   Widget build(BuildContext context) {
-    final need = _needsSpeedTest;
-    if (need == null) {
-      return const Scaffold(body: SkeletonList(rows: 10));
+    // 首启欢迎页提交仓库后，配置会在 Navigator 内部被写入；这里必须重新判断。
+    ref.listen<ConfigStore>(configStoreProvider, (prev, next) {
+      final url = next.value.repo.url.trim();
+      if (url == _lastUrl) return;
+      _lastUrl = url;
+      if (url.isEmpty) {
+        _journeyDone = false;
+        _setStep(_GateStep.done);
+        return;
+      }
+      if (_journeyDone || _journeyRunning) return;
+      unawaited(_onRepoChanged());
+    });
+
+    switch (_step) {
+      case _GateStep.deciding:
+        return const Scaffold(body: SkeletonList(rows: 10));
+      case _GateStep.welcome:
+        return FirstRunWelcomePage(
+          repoUrl: ref.watch(configStoreProvider).value.repo.url,
+          onRetry: _retryBoot,
+          onContinue: _skipParse,
+        );
+      case _GateStep.speed:
+        return SpeedFirstRunPage(
+          onDone: (ranked) async => _finishFirstRun(ranked),
+          onSkip: () async => _finishFirstRun(const [], skipped: true),
+        );
+      case _GateStep.done:
+        return widget.child;
     }
-    if (need) {
-      return SpeedFirstRunPage(
-        onDone: (ranked) async => _finishFirstRun(ranked),
-        onSkip: () async => _finishFirstRun(const [], skipped: true),
-      );
-    }
-    return widget.child;
   }
 }

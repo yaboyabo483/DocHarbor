@@ -160,8 +160,11 @@ class _RepoSetupPageState extends ConsumerState<RepoSetupPage> {
 }
 
 /// 保存地址并继续启动：欢迎页与设置页共用。
+///
+/// 不要在这里持有 WidgetRef 跨 await：提交后 BootGate 会立刻把 Navigator 换成
+/// 首启欢迎页，原来的 RepoSetupPage 会被 dispose。先取出 services 再逐步 await。
 Future<void> applyRepoUrl(WidgetRef ref, String url) async {
-  final configStore = ref.read(configStoreProvider);
-  await configStore.update((c) => c.copyWith(repo: c.repo.copyWith(url: url)));
-  await ref.read(controllerProvider).reloadWithConfig();
+  final services = ref.read(servicesProvider);
+  await services.config.update((c) => c.copyWith(repo: c.repo.copyWith(url: url)));
+  await services.controller.reloadWithConfig();
 }

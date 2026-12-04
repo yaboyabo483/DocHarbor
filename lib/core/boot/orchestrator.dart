@@ -130,6 +130,7 @@ class RepoController extends ChangeNotifier {
   int firstPaintMs = 0;
 
   bool _booting = false;
+  Future<void>? _bootInFlight;
   final Stopwatch _sinceLaunch = Stopwatch();
 
   String get repoName => repoRef.repo;
@@ -139,7 +140,23 @@ class RepoController extends ChangeNotifier {
   int get docCount => docs.length;
 
   // ---- 启动 ----
-  Future<void> boot() async {
+  /// 启动入口：并发调用共享同一个 Future。
+  ///
+  /// 首启欢迎页要 await「目录加载完成」，而保存仓库、设置页、网络恢复都可能同时触发
+  /// boot；旧实现靠 `_booting` 直接 return，等待方会误以为已经加载完，于是欢迎页提前
+  /// 收场、测速被跳过——这正是首启直接掉进首页的根因之一。
+  Future<void> boot() {
+    final running = _bootInFlight;
+    if (running != null) return running;
+    late final Future<void> tracked;
+    tracked = _bootOnce().whenComplete(() {
+      if (identical(_bootInFlight, tracked)) _bootInFlight = null;
+    });
+    _bootInFlight = tracked;
+    return tracked;
+  }
+
+  Future<void> _bootOnce() async {
     if (_booting) return;
     _booting = true;
     _sinceLaunch.start();

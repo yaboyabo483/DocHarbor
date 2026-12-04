@@ -6,19 +6,20 @@ import '../../core/boot/state.dart';
 import '../../domain/models/repo_ref.dart';
 import '../common/widgets.dart';
 
-/// 首启第二步（§4.3.2）：仓库已选定、目录正在解析时的欢迎页。
+/// 首启第四步（§4.3.2）：仓库、测速、Token 都处理完后，目录解析期间的欢迎页。
 ///
 /// 它做三件事：
-/// 1. 在"粘贴仓库"和"测速选节点"之间给出一个明确的、可停留的界面，
+/// 1. 在"前三步配置"和"书架"之间给出一个明确的、可停留的界面，
 ///    避免加载期间直接掉进还没准备好的首页；
-/// 2. 把三步骤（仓库 → 解析 → 测速）画出来，用户知道现在卡在哪一步；
-/// 3. 解析失败时给出"重试 / 先测速再试"，绝不把用户困在黑屏或错误页里。
+/// 2. 把四步骤（仓库 → 测速 → Token → 解析）画出来，用户知道现在卡在哪一步；
+/// 3. 解析失败时给出"重试 / 先进入书架"，绝不把用户困在黑屏或错误页里。
 class FirstRunWelcomePage extends ConsumerWidget {
   const FirstRunWelcomePage({
     super.key,
     required this.repoUrl,
     required this.onRetry,
     required this.onContinue,
+    required this.onBack,
   });
 
   final String repoUrl;
@@ -29,6 +30,9 @@ class FirstRunWelcomePage extends ConsumerWidget {
   /// 不等目录、直接进入书架（解析继续在后台跑）。
   final VoidCallback onContinue;
 
+  /// 回到上一步（Token）。
+  final VoidCallback onBack;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
@@ -38,6 +42,7 @@ class FirstRunWelcomePage extends ConsumerWidget {
     final failed = controller.phase == BootPhase.failed && !controller.hasTree;
     final ready = controller.hasTree;
     final hasNode = (speed.activeIp ?? '').isNotEmpty;
+    final tokenConfigured = ref.watch(configStoreProvider).value.repo.token.trim().isNotEmpty;
 
     final status = failed
         ? (controller.fatalError ?? '目录加载失败，请检查网络后重试')
@@ -60,6 +65,12 @@ class FirstRunWelcomePage extends ConsumerWidget {
                   children: [
                     Row(
                       children: [
+                        IconButton(
+                          tooltip: '上一步',
+                          onPressed: onBack,
+                          icon: const Icon(Icons.arrow_back_rounded),
+                        ),
+                        const SizedBox(width: 4),
                         Container(
                           width: 46,
                           height: 46,
@@ -75,22 +86,21 @@ class FirstRunWelcomePage extends ConsumerWidget {
                           children: [
                             Text('DocHarbor', style: Theme.of(context).textTheme.headlineSmall),
                             Text(
-                              '首次启动 · 先测速，再解析',
+                              '第 4 步 / 共 4 步 · 解析目录',
                               style: Theme.of(context).textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
                             ),
                           ],
                         ),
                       ],
                     ),
-                    const SizedBox(height: 26),
+                    const SizedBox(height: 24),
                     Text(
-                      ready ? '目录已就绪，正在进入书架' : '节点就绪，正在为你解析这个资料库',
+                      ready ? '目录已就绪，正在进入书架' : '正在解析目录',
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      '测速和节点选择已经完成，接下来把仓库的目录完整读一遍，大仓库可能需要十几秒。\n'
-                      '解析完成后直接进入书架；以后启动会先读本地缓存。',
+                      '正在读取仓库文件树，大仓库可能需要十几秒。',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                             color: scheme.onSurfaceVariant,
                             height: 1.7,
@@ -121,7 +131,7 @@ class FirstRunWelcomePage extends ConsumerWidget {
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              ready ? '马上进入书架…' : '正在读取文件树，首次解析大仓库可能需要十几秒',
+                              ready ? '正在进入书架…' : '解析完成后自动进入书架',
                               style: Theme.of(context).textTheme.labelSmall?.copyWith(color: scheme.outline),
                             ),
                           ),
@@ -163,9 +173,18 @@ class FirstRunWelcomePage extends ConsumerWidget {
                                   : '保持直连（没有可用节点，或已跳过）',
                               state: _StepState.done,
                             ),
-                            _Connector(done: ready),
+                            _Connector(done: true),
                             _StepTile(
                               index: 3,
+                              title: 'GitHub Token',
+                              subtitle: tokenConfigured
+                                  ? '已配置 · 额度 5000 次/小时'
+                                  : '已跳过 · 匿名 60 次/小时',
+                              state: _StepState.done,
+                            ),
+                            _Connector(done: ready),
+                            _StepTile(
+                              index: 4,
                               title: '解析目录',
                               subtitle: status,
                               state: failed
@@ -336,7 +355,7 @@ class _FailedActions extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  detail == null || detail!.isEmpty ? '目录没能加载出来，可以先重试，或者先进入书架（设置里可以换仓库、填 Token）。' : detail!,
+                  detail == null || detail!.isEmpty ? '目录没能加载出来，可以先重试或先进入书架。' : detail!,
                   maxLines: 4,
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.onErrorContainer),
@@ -347,7 +366,7 @@ class _FailedActions extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         Text(
-          '已经选过节点仍然失败时，可以去设置里填一个只读 Token 再试；也可以先进书架，从设置里换仓库。',
+          '也可以先进入书架，从设置里换仓库或补 Token。',
           style: Theme.of(context).textTheme.labelSmall?.copyWith(color: scheme.outline),
         ),
         const SizedBox(height: 14),

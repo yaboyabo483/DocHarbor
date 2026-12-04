@@ -11,14 +11,16 @@ import '../../core/store/meta_store.dart';
 import '../../domain/models/speed_record.dart';
 import '../common/widgets.dart';
 import '../speed/speed_ui.dart';
+import 'token_step_page.dart';
 import 'welcome_page.dart';
 
 /// 首次启动引导（§4.3.2），顺序固定为：
 ///
-/// **仓库 → 测速选节点 → 解析目录 → 书架**
+/// **仓库 → 测速选节点 → GitHub Token → 解析目录 → 书架**
 ///
 /// 测速必须排在解析前面：国内直连 GitHub 经常不通，先把节点选好，目录才拉得下来。
-/// 解析期间不再直接掉进首页，而是停在欢迎页（三步进度），加载完再进书架。
+/// 第三步给 Token 一个独立页面（匿名 60 次/小时很容易在首次解析时被限流），
+/// 教程按钮在页内展开，不依赖 Navigator。解析期间停在欢迎页，加载完再进书架。
 ///
 /// 旧实现只在 initState 判断一次"仓库是否为空"：首启仓库为空 → 直接放行到欢迎页；
 /// 用户提交仓库后 BootGate 不再重新判断，于是永远跳过测速，直接掉进首页
@@ -32,7 +34,7 @@ class BootGate extends ConsumerStatefulWidget {
   ConsumerState<BootGate> createState() => _BootGateState();
 }
 
-enum _GateStep { deciding, welcome, speed, done }
+enum _GateStep { deciding, speed, token, welcome, done }
 
 class _BootGateState extends ConsumerState<BootGate> {
   _GateStep _step = _GateStep.deciding;
@@ -41,6 +43,7 @@ class _BootGateState extends ConsumerState<BootGate> {
   String _lastUrl = '';
 
   static const String _speedDoneKey = 'speed_first_run_done';
+  static const String _tokenDoneKey = 'token_first_run_done';
   static const String _parseDoneKey = 'parse_first_run_done';
 
   @override
@@ -62,10 +65,11 @@ class _BootGateState extends ConsumerState<BootGate> {
     }
 
     final needSpeed = await _speedPending();
+    final needToken = await _tokenPending();
     final needParse = await _parsePending();
     if (!mounted) return;
 
-    if (!needSpeed && !needParse) {
+    if (!needSpeed && !needToken && !needParse) {
       _journeyDone = true;
       _setStep(_GateStep.done);
       unawaited(services.controller.boot());
@@ -73,6 +77,10 @@ class _BootGateState extends ConsumerState<BootGate> {
     }
     if (needSpeed) {
       _startSpeed();
+      return;
+    }
+    if (needToken) {
+      _startToken();
       return;
     }
     await _startParse();
@@ -86,6 +94,17 @@ class _BootGateState extends ConsumerState<BootGate> {
       return (await services.speed.loadLatest()) == null;
     } catch (e) {
       Log.w('boot', '读取首启测速状态失败：$e');
+      return false;
+    }
+  }
+
+  Future<bool> _tokenPending() async {
+    final services = ref.read(servicesProvider);
+    if (services.config.value.repo.token.trim().isNotEmpty) return false;
+    try {
+      return await services.store.meta(_tokenDoneKey) != '1';
+    } catch (e) {
+      Log.w('boot', '读取首启 Token 状态失败：$e');
       return false;
     }
   }
@@ -142,6 +161,36 @@ class _BootGateState extends ConsumerState<BootGate> {
     } catch (_) {}
     Log.i('boot', '首启测速结束（跳过=$skipped，候选=${ranked.length}）');
 
+    // 第三步：Token（没填过才出现）
+    if (await _tokenPending()) {
+      if (!mounted) return;
+      _journeyRunning = false;
+      _startToken();
+      return;
+    }
+    _journeyRunning = false;
+    await _startParse();
+  }
+
+  // ---- 第三步：Token ----
+
+  void _startToken() {
+    if (!mounted) return;
+    _journeyRunning = true;
+    _setStep(_GateStep.token);
+  }
+
+  Future<void> _saveToken(String token) async {
+    final services = ref.read(servicesProvider);
+    if (token.isNotEmpty) {
+      await services.config.update((c) => c.copyWith(repo: c.repo.copyWith(token: token)));
+      Log.i('boot', '首启已保存 Token（${token.length} 字符）');
+    } else {
+      Log.i('boot', '首启跳过 Token，使用匿名额度');
+    }
+    try {
+      await services.store.setMeta(_tokenDoneKey, '1');
+    } catch (_) {}
     _journeyRunning = false;
     await _startParse();
   }
@@ -200,6 +249,33 @@ class _BootGateState extends ConsumerState<BootGate> {
     _setStep(_GateStep.done);
   }
 
+  // ---- 上一步 ----
+
+  /// 回到仓库输入：清空地址后 ShellPage 会渲染欢迎页。
+  void _backToRepo() {
+    final services = ref.read(servicesProvider);
+    _journeyRunning = false;
+    _journeyDone = false;
+    _setStep(_GateStep.done);
+    unawaited(services.config.update((c) => c.copyWith(repo: c.repo.copyWith(url: ''))));
+  }
+
+  void _backFromToken() {
+    if (!mounted) return;
+    if (ref.read(configStoreProvider).value.accel.enabled) {
+      _journeyRunning = true;
+      _setStep(_GateStep.speed);
+    } else {
+      _backToRepo();
+    }
+  }
+
+  void _backFromParse() {
+    if (!mounted) return;
+    _journeyRunning = true;
+    _setStep(_GateStep.token);
+  }
+
   void _setStep(_GateStep step) {
     if (!mounted || _step == step) return;
     setState(() => _step = step);
@@ -211,6 +287,12 @@ class _BootGateState extends ConsumerState<BootGate> {
     if (!mounted) return;
     if (needSpeed) {
       _startSpeed();
+      return;
+    }
+    final needToken = await _tokenPending();
+    if (!mounted) return;
+    if (needToken) {
+      _startToken();
       return;
     }
     final needParse = await _parsePending();
@@ -250,12 +332,16 @@ class _BootGateState extends ConsumerState<BootGate> {
           repoUrl: ref.watch(configStoreProvider).value.repo.url,
           onRetry: _retryBoot,
           onContinue: _skipParse,
+          onBack: _backFromParse,
         );
       case _GateStep.speed:
         return SpeedFirstRunPage(
           onDone: (ranked) async => _finishFirstRun(ranked),
           onSkip: () async => _finishFirstRun(const [], skipped: true),
+          onBack: _backToRepo,
         );
+      case _GateStep.token:
+        return TokenStepPage(onDone: _saveToken, onBack: _backFromToken);
       case _GateStep.done:
         return widget.child;
     }

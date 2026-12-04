@@ -39,6 +39,10 @@ class SpeedService extends ChangeNotifier {
   bool _running = false;
   bool get running => _running;
 
+  /// 并发调用共享同一次测速：用户从 Token 退回测速页时，页面会再次 run，
+  /// 旧实现直接返回空结果，导致流程误判为"没有候选"。
+  Future<SpeedRun>? _runInFlight;
+
   double? _progress;
   double? get progress => _progress;
 
@@ -85,10 +89,18 @@ class SpeedService extends ChangeNotifier {
     return _lastRun;
   }
 
-  Future<SpeedRun> run({bool withIcmp = true}) async {
-    if (_running) {
-      return _lastRun ?? SpeedRun(at: DateTime.fromMillisecondsSinceEpoch(0), candidates: const [], sourceNote: '');
-    }
+  Future<SpeedRun> run({bool withIcmp = true}) {
+    final running = _runInFlight;
+    if (running != null) return running;
+    late final Future<SpeedRun> tracked;
+    tracked = _runOnce(withIcmp: withIcmp).whenComplete(() {
+      if (identical(_runInFlight, tracked)) _runInFlight = null;
+    });
+    _runInFlight = tracked;
+    return tracked;
+  }
+
+  Future<SpeedRun> _runOnce({required bool withIcmp}) async {
     _running = true;
     _progress = 0;
     _lastMessage = '准备候选…';

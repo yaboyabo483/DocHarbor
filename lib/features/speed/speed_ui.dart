@@ -264,10 +264,13 @@ class _NodeRow extends StatelessWidget {
 
 /// 首次启动的全屏测速页（§4.3.2）：实时进度 + 日志流水 + 跳过。
 class SpeedFirstRunPage extends ConsumerStatefulWidget {
-  const SpeedFirstRunPage({super.key, required this.onDone, required this.onSkip});
+  const SpeedFirstRunPage({super.key, required this.onDone, required this.onSkip, this.onBack});
 
   final void Function(List<SpeedCandidate> ranked) onDone;
   final VoidCallback onSkip;
+
+  /// 回到上一步（换仓库）；为空时不显示。
+  final VoidCallback? onBack;
 
   @override
   ConsumerState<SpeedFirstRunPage> createState() => _SpeedFirstRunPageState();
@@ -375,9 +378,22 @@ class _SpeedFirstRunPageState extends ConsumerState<SpeedFirstRunPage> {
               ),
               const SizedBox(height: 14),
               Center(
-                child: TextButton(
-                  onPressed: widget.onSkip,
-                  child: const Text('跳过，直接使用直连'),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (widget.onBack != null) ...[
+                      TextButton.icon(
+                        onPressed: widget.onBack,
+                        icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                        label: const Text('上一步'),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    TextButton(
+                      onPressed: widget.onSkip,
+                      child: const Text('跳过，直接使用直连'),
+                    ),
+                  ],
                 ),
               ),
             ],

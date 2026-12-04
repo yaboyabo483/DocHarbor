@@ -1,0 +1,93 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "DocHarborConfig",
+  "type": "object",
+  "required": ["version", "repo", "launch", "accel"],
+  "properties": {
+    "version": { "type": "integer", "minimum": 1 },
+    "repo": {
+      "type": "object",
+      "required": ["url"],
+      "properties": {
+        "url": { "type": "string", "minLength": 1 },
+        "branch": { "type": "string", "description": "空串=自动探测" }
+      }
+    },
+    "launch": {
+      "type": "object",
+      "properties": {
+        "mode": { "enum": ["online", "local"] },
+        "autoSyncOnLocal": { "type": "boolean" },
+        "autoSyncWifiOnly": { "type": "boolean" }
+      }
+    },
+    "accel": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "intervalMin": { "type": "integer", "minimum": 5, "maximum": 1440 },
+        "concurrency": { "type": "integer", "minimum": 1, "maximum": 16 },
+        "timeoutMs": { "type": "integer", "minimum": 1500, "maximum": 30000 },
+        "popupAfterTest": { "type": "boolean" },
+        "manualIp": { "type": "string" },
+        "userHostsUrl": { "type": "string" },
+        "chinazEnabled": { "type": "boolean" },
+        "fallbackOrder": { "type": "array", "items": { "enum": ["main", "branch", "fork", "mirror", "cache"] } },
+        "mirrors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["label", "tpl"],
+            "properties": {
+              "label": { "type": "string" },
+              "tpl": { "type": "string", "description": "必须含 {owner} {repo} {branch} {path}" },
+              "enabled": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    "fork": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "count": { "type": "integer", "minimum": 1, "maximum": 20 },
+        "similarity": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "prefetch": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "wifiConcurrency": { "type": "integer" },
+        "cellConcurrency": { "type": "integer" },
+        "queueMax": { "type": "integer" }
+      }
+    },
+    "cache": {
+      "type": "object",
+      "properties": {
+        "ttlMin": { "type": "integer" },
+        "maxMb": { "type": "integer" }
+      }
+    },
+    "snapshot": {
+      "type": "object",
+      "properties": {
+        "scope": { "enum": ["doc", "dir", "repo"] },
+        "maxMb": { "type": "integer", "minimum": 0, "description": "0 表示不设上限，只受磁盘剩余空间限制" }
+      }
+    },
+    "ui": {
+      "type": "object",
+      "properties": {
+        "theme": { "enum": ["system", "light", "dark"] },
+        "fontFamily": { "enum": ["sans", "serif"] },
+        "fontSize": { "type": "number" },
+        "lineHeight": { "type": "number" },
+        "qualityBadges": { "type": "boolean" },
+        "reduceMotion": { "type": "boolean" }
+      }
+    }
+  }
+}

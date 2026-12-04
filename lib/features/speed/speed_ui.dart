@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/motion.dart';
 import '../../app/providers.dart';
+import '../../core/io/logging.dart';
 import '../../domain/models/speed_record.dart';
 import '../common/widgets.dart';
 
@@ -34,6 +35,7 @@ class _NodePickBody extends ConsumerStatefulWidget {
 
 class _NodePickBodyState extends ConsumerState<_NodePickBody> {
   late int _selected = 0;
+  bool _busy = false;
 
   @override
   Widget build(BuildContext context) {
@@ -106,15 +108,35 @@ class _NodePickBodyState extends ConsumerState<_NodePickBody> {
                 Expanded(
                   flex: 2,
                   child: FilledButton.icon(
-                    onPressed: widget.ranked.isEmpty
+                    onPressed: widget.ranked.isEmpty || _busy
                         ? null
                         : () async {
                             final chosen = widget.ranked[_selected];
-                            await ref.read(speedProvider).apply(chosen);
-                            if (context.mounted) Navigator.of(context).pop(chosen);
+                            final messenger = ScaffoldMessenger.of(context);
+                            setState(() => _busy = true);
+                            List<String> hosts = const [];
+                            try {
+                              hosts = await ref.read(speedProvider).apply(chosen);
+                            } catch (e) {
+                              Log.w('speed', '应用节点失败：$e');
+                            }
+                            if (!context.mounted) return;
+                            Navigator.of(context).pop(chosen);
+                            // 一定要给反馈：否则用户只看到"点了没反应"
+                            messenger.showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  hosts.isEmpty
+                                      ? '该节点没有通过任何域名校验，已保持直连'
+                                      : '已使用 ${chosen.ip}（覆盖 ${hosts.length} 个域名）',
+                                ),
+                              ),
+                            );
                           },
-                    icon: const Icon(Icons.bolt_rounded, size: 18),
-                    label: const Text('确认使用'),
+                    icon: _busy
+                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.bolt_rounded, size: 18),
+                    label: Text(_busy ? '校验中…' : '确认使用'),
                   ),
                 ),
               ],

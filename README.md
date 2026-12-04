@@ -74,7 +74,7 @@ DocHarbor 把这类仓库当成一本书来读：
 ## 安装
 
 发行包在 [Releases](https://github.com/yaboyabo483/DocHarbor/releases/latest)：
-`DocHarbor-1.0.4-windows-x64-portable.zip` / `docharbor-1.0.4.apk`。
+`DocHarbor-1.0.5-windows-x64-portable.zip` / `docharbor-1.0.5.apk`。
 
 ### Windows（便携版）
 
@@ -192,7 +192,7 @@ Windows 包还会带 `native_assets.json` 里的 sqlite3.dll 路径）。去掉�
 python tool\sanitize_build.py --root <项目绝对路径> dist\docharbor-windows
 
 # Android：就地在 APK 里改 libapp.so 并重算 CRC（保持 zip 布局与对齐），之后必须重签
-python tool\patch_apk_inplace.py dist\docharbor-android\docharbor-1.0.4.apk --root <项目绝对路径>
+python tool\patch_apk_inplace.py dist\docharbor-android\docharbor-1.0.5.apk --root <项目绝对路径>
 apksigner sign --alignment-preserved --ks <keystore> ... --out <signed.apk> <patched.apk>
 ```
 
@@ -205,7 +205,7 @@ apksigner sign --alignment-preserved --ks <keystore> ... --out <signed.apk> <pat
 
 ```powershell
 python tool\release.py --version 1.0.2 --zip-only    # 生成 dist 里的便携 zip（自动排除运行数据与调试残留）
-python tool\check_build.py dist\docharbor-android\docharbor-1.0.4.apk   # 扫机器路径
+python tool\check_build.py dist\docharbor-android\docharbor-1.0.5.apk   # 扫机器路径
 ```
 
 ## 架构

@@ -124,29 +124,39 @@ class SpeedService extends ChangeNotifier {
 
   /// 确认使用：立即生效（在途请求不受影响），并落库。
   ///
-  /// 关键：一个 IP 不可能对所有域名都有效（证书 SAN 只覆盖部分域）。
-  /// 所以先对每个 GitHub 域名做一次 TLS 握手，只有握手通过的域才写进覆盖表；
-  /// 证书不匹配的域保持直连，避免把每个请求都变成一次注定失败的握手。
-  Future<void> apply(SpeedCandidate candidate) async {
+  /// 关键：一个 IP 不可能对所有域名都有效（证书 SAN 只覆盖部分域，内容也未必对）。
+  /// 所以先对每个 GitHub 域名做一次 TLS + 内容校验，只有校验通过的域才写进覆盖表；
+  /// 全部失败就保持直连，避免把每个请求都变成一次注定失败的握手。
+  ///
+  /// 返回真正生效的域名列表（空 = 直连）。
+  Future<List<String>> apply(SpeedCandidate candidate) async {
     final verified = <String>[];
-    await Future.wait(
-      IpTable.trackedHosts.map((host) async {
-        if (await verifyHost(candidate.ip, host)) verified.add(host);
-      }),
-    );
+    try {
+      final results = await Future.wait(
+        IpTable.trackedHosts.map((host) async => (host, await verifyHost(candidate.ip, host))),
+      ).timeout(const Duration(seconds: 10), onTimeout: () => const <(String, bool)>[]);
+      for (final (host, ok) in results) {
+        if (ok) verified.add(host);
+      }
+    } catch (e) {
+      Log.w('speed', '节点校验失败，保持直连：$e');
+    }
     verified.sort();
 
     final table = IpTable(hostToIp: {for (final h in verified) h: candidate.ip});
     adapter.swap(table);
-    _activeIp = candidate.ip;
-    await store.setActiveIp(candidate.ip);
+    _activeIp = verified.isEmpty ? null : candidate.ip;
+    await store.setActiveIp(_activeIp ?? '');
     await store.setActiveHosts(verified);
     await store.setLastPickAt(DateTime.now());
     Log.i(
       'speed',
-      '应用节点 ${candidate.ip}（综合 ${candidate.compositeMs.round()}ms，覆盖 ${verified.isEmpty ? '无（证书不匹配，保持直连）' : verified.join(",")}）',
+      verified.isEmpty
+          ? '节点 ${candidate.ip} 未通过任何域名校验，保持直连'
+          : '应用节点 ${candidate.ip}（综合 ${candidate.compositeMs.round()}ms，覆盖 ${verified.join(",")}）',
     );
     notifyListeners();
+    return verified;
   }
 
   /// 用目标域名做 SNI 握手，再对关键域做一次真实内容探测。
@@ -192,12 +202,13 @@ class SpeedService extends ChangeNotifier {
       );
       await socket.flush();
 
-      final buf = <int>[];
+      final buf = StringBuffer();
+      // 只读到响应头就停：等服务器关连接在网络差时可能永久挂住，按钮看起来就"没反应"
       await for (final chunk in socket.timeout(timeout)) {
-        buf.addAll(chunk);
-        if (buf.length > 4096) break;
+        buf.write(String.fromCharCodes(chunk));
+        if (buf.length > 4096 || buf.toString().contains('\r\n\r\n')) break;
       }
-      final text = String.fromCharCodes(buf);
+      final text = buf.toString();
       final okStatus = text.startsWith('HTTP/1.1 200') || text.startsWith('HTTP/1.0 200');
       final html = text.contains('<!DOCTYPE html') || text.contains('<html');
       return okStatus && !html;

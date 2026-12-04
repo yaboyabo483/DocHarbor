@@ -216,7 +216,17 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
           subtitle: '联网后打开一次，或先保存离线副本',
         );
       }
-      return const SkeletonReading();
+      // 载入新文章时不再整页骨架，给一个轻量的行内提示，视线不被打断
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.2)),
+            const SizedBox(height: 12),
+            Text('正在加载这篇…', style: Theme.of(context).textTheme.bodySmall),
+          ],
+        ),
+      );
     }
 
     final doc = controller.currentDoc;
@@ -231,7 +241,8 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
         SizedBox(
           height: 2,
           child: LinearProgressIndicator(
-            value: _progress,
+            // 加载/同步时给不确定进度的那条细线，不遮挡正文
+            value: controller.loadingDoc ? null : _progress,
             minHeight: 2,
             backgroundColor: Colors.transparent,
             color: scheme.primary.withValues(alpha: 0.7),

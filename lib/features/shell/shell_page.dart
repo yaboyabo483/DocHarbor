@@ -73,42 +73,40 @@ class _ShellPageState extends ConsumerState<ShellPage> {
       return RepoSetupPage(onSubmit: (url) => applyRepoUrl(ref, url));
     }
 
-    if (controller.phase == BootPhase.failed && !controller.hasTree) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('DocHarbor')),
-        body: ErrorState(
-          message: '打不开这个资料库',
-          detail: controller.fatalError ?? '网络不可达，也没有本地缓存',
-          onRetry: () => controller.boot(),
-          secondaryLabel: '去设置',
-          onSecondary: () => context.go('/settings'),
-        ),
-      );
-    }
-
-    final loadingSkeleton = !controller.hasTree && (controller.phase.isLoading || controller.phase == BootPhase.idle);
-    final body = loadingSkeleton
-        ? (wide
-            ? const Row(
-                children: [
-                  SizedBox(width: 280, child: SkeletonList(rows: 12)),
-                  VerticalDivider(width: 1),
-                  Expanded(child: SkeletonReading()),
-                ],
-              )
-            : const SkeletonList(rows: 14))
-        : wide
-            ? (_tab == 0
-                ? _WideBody(onOpenDoc: _openDoc)
-                : _WideTabBody(
-                    tab: _tab,
-                    onOpenDoc: _openDoc,
-                    onBack: () {
-                      setState(() => _tab = 0);
-                      context.go('/');
-                    },
-                  ))
-            : _NarrowBody(tab: _tab, onTab: (i) => setState(() => _tab = i), onOpenDoc: _openDoc);
+    // 失败态也要留在壳里：底部导航必须可用，否则用户连设置/测速都进不去
+    final failed = controller.phase == BootPhase.failed && !controller.hasTree;
+    final loadingSkeleton = !failed && !controller.hasTree &&
+        (controller.phase.isLoading || controller.phase == BootPhase.idle);
+    final body = failed
+        ? ErrorState(
+            message: '打不开这个资料库',
+            detail: controller.fatalError ?? '网络不可达，也没有本地缓存',
+            onRetry: () => controller.boot(),
+            secondaryLabel: '去设置',
+            onSecondary: () => setState(() => _tab = 4),
+          )
+        : loadingSkeleton
+            ? (wide
+                ? const Row(
+                    children: [
+                      SizedBox(width: 280, child: SkeletonList(rows: 12)),
+                      VerticalDivider(width: 1),
+                      Expanded(child: SkeletonReading()),
+                    ],
+                  )
+                : const SkeletonList(rows: 14))
+            : wide
+                ? (_tab == 0
+                    ? _WideBody(onOpenDoc: _openDoc)
+                    : _WideTabBody(
+                        tab: _tab,
+                        onOpenDoc: _openDoc,
+                        onBack: () {
+                          setState(() => _tab = 0);
+                          context.go('/');
+                        },
+                      ))
+                : _NarrowBody(tab: _tab, onTab: (i) => setState(() => _tab = i), onOpenDoc: _openDoc);
 
     return SpeedWatcher(
       child: Scaffold(
@@ -273,17 +271,39 @@ class _TopBar extends ConsumerWidget implements PreferredSizeWidget {
               ],
             ),
           ),
+          // 后台在忙时的极简提示：不弹框、不遮正文
+          if (controller.loadingDoc || controller.syncing)
+            const Padding(
+              padding: EdgeInsets.only(left: 8),
+              child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+            ),
         ],
       ),
       actions: [
         IconButton(
           tooltip: '加速节点：${speed.chipLabel}',
           onPressed: () async {
-            final ranked = speed.ranked;
+            final messenger = ScaffoldMessenger.of(context);
+            var ranked = speed.ranked;
             if (ranked.isEmpty) {
               await speed.loadLatest();
+              ranked = ref.read(speedProvider).ranked;
+            }
+            // 没有候选就直接测一轮：否则这个按钮在首启/失败态下等于没反应
+            if (ranked.isEmpty) {
+              messenger.showSnackBar(
+                const SnackBar(content: Text('还没有节点数据，正在测速…')),
+              );
+              await speed.run();
+              ranked = ref.read(speedProvider).ranked;
             }
             if (!context.mounted) return;
+            if (ranked.isEmpty) {
+              messenger.showSnackBar(
+                const SnackBar(content: Text('测速没有拿到可用节点，请检查网络后重试')),
+              );
+              return;
+            }
             await showNodePicker(
               context,
               ranked: ref.read(speedProvider).ranked,

@@ -50,10 +50,10 @@ class SpeedEngine {
     final tasks = <Future<List<IpSeed>>>[];
     if (_config.accel.chinazEnabled) {
       _emit(const SpeedEvent('source', '正在拉取站长工具监测点…'));
-      // 站长工具经常 10s 以上才给结果，最多等 4s，拿不到就用内置表先测
+      // 站长工具经常 10s 以上才给结果，最多等 8s，拿不到就用内置表先测
       tasks.add(
         ChinazSource(_dio).fetch().timeout(
-          const Duration(seconds: 4),
+          const Duration(seconds: 8),
           onTimeout: () => const <IpSeed>[],
         ).then((v) {
           if (v.isNotEmpty) _emit(SpeedEvent('source', '站长工具返回 ${v.length} 个候选', done: v.length));

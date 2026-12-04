@@ -51,3 +51,15 @@ flutter:
   assets:
     - assets/builtin_hosts.json
     - assets/config_schema.json
+
+# Android 用 sqlite3_flutter_libs 通过 Maven 打进 APK 的 libsqlite3.so
+# （eu.simonbinder:sqlite3-native-library），不再从 GitHub Releases 下载预编译包，
+# 否则国内网络构建时会在 native assets 阶段超时。
+hooks:
+  user_defines:
+    sqlite3:
+      source:
+        android: system
+        default: sqlite3
+      name: sqlite3
+

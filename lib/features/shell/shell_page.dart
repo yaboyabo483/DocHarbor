@@ -39,9 +39,10 @@ class _ShellPageState extends ConsumerState<ShellPage> {
   @override
   void didUpdateWidget(covariant ShellPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // 从别的路由（/settings 等）回到本页时，把 tab 同步过来；
-    // 否则宽屏下点"设置"只会重建同样的三栏，看起来就是"打不开"。
-    if (oldWidget.initialTab != widget.initialTab && widget.initialTab != 0) {
+    // 从别的路由（/settings、/search 等）回到本页时，把 tab 同步过来。
+    // 注意 0 也要同步：搜索结果点击后 go('/doc') 会复用 ShellPage，
+    // 若只处理非 0 的 initialTab，页面会停在搜索标签，看起来就是"没跳转"。
+    if (oldWidget.initialTab != widget.initialTab) {
       setState(() => _tab = widget.initialTab);
     }
     if (oldWidget.docId != widget.docId) {

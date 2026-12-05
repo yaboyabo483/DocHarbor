@@ -117,11 +117,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                               overflow: TextOverflow.ellipsis,
                               style: Theme.of(context).textTheme.labelSmall?.copyWith(color: scheme.outline),
                             ),
-                            onTap: () async {
-                              await controller.openDoc(hit.docId);
-                              if (!context.mounted) return;
-                              context.go('/doc?id=${Uri.encodeQueryComponent(hit.docId)}');
-                            },
+                            onTap: () => context.go('/doc?id=${Uri.encodeQueryComponent(hit.docId)}'),
                           );
                         },
                       ),

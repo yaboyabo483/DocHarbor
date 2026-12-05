@@ -482,6 +482,7 @@ Future<void> downloadEntries(BuildContext context, WidgetRef ref, List<TreeEntry
   final progress = ValueNotifier<({int done, int total, String name, int received, int totalBytes})>(
     (done: 0, total: total, name: '', received: 0, totalBytes: 0),
   );
+  final status = ValueNotifier<String>('准备下载…');
   BuildContext? dialogCtx;
   unawaited(showDialog<void>(
     context: context,
@@ -518,6 +519,18 @@ Future<void> downloadEntries(BuildContext context, WidgetRef ref, List<TreeEntry
                       padding: const EdgeInsets.only(top: 3),
                       child: Text(detail, style: Theme.of(context).textTheme.labelSmall),
                     ),
+                  ValueListenableBuilder<String>(
+                    valueListenable: status,
+                    builder: (context, text, _) => Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        text,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(color: Theme.of(context).colorScheme.outline),
+                      ),
+                    ),
+                  ),
                 ],
               );
             },
@@ -549,6 +562,7 @@ Future<void> downloadEntries(BuildContext context, WidgetRef ref, List<TreeEntry
         received: received,
         totalBytes: totalBytes,
       ),
+      onStatus: (text) => status.value = text,
     );
   } on DownloadPermissionRequired {
     if (dialogCtx?.mounted == true) Navigator.of(dialogCtx!).pop();

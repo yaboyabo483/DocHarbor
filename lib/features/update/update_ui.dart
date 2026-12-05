@@ -43,6 +43,7 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
   int _total = 0;
   String? _savedPath;
   String? _error;
+  String _status = '准备下载…';
 
   Future<void> _download() async {
     final asset = widget.release.platformAsset;
@@ -78,6 +79,7 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
       _received = 0;
       _total = 0;
       _error = null;
+      _status = '正在探测加速镜像…';
     });
     try {
       final path = await svc.downloadFromUrl(
@@ -85,6 +87,9 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
         apiUrl: asset.apiUrl,
         fileName: asset.name,
         expectedBytes: asset.size,
+        onStatus: (text) {
+          if (mounted) setState(() => _status = text);
+        },
         onProgress: (received, total) {
           if (!mounted) return;
           setState(() {
@@ -205,9 +210,9 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        _total > 0
-                            ? '${_humanBytes(_received)} / ${_humanBytes(_total)}'
-                            : '正在下载 ${_humanBytes(_received)}',
+                        _total > 0 ? '$_status · ${_humanBytes(_received)} / ${_humanBytes(_total)}' : _status,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.labelSmall?.copyWith(color: scheme.outline),
                       ),
                     ],

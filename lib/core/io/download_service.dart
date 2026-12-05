@@ -86,6 +86,7 @@ class DownloadService {
     required String ref,
     required TreeEntry entry,
     void Function(int received, int total)? onProgress,
+    void Function(String status)? onStatus,
   }) async {
     if (Platform.isAndroid && await androidNeedsPermission()) {
       throw const DownloadPermissionRequired();
@@ -115,10 +116,11 @@ class DownloadService {
     add(plain, Urls.jsDelivr(repo, ref, entry.path), const {}, 'jsdelivr');
     add(api, Urls.apiRaw(repo, ref, entry.path), const {'Accept': 'application/vnd.github.raw'}, 'api');
 
-    final ranked = large ? await _rankCandidates(candidates) : candidates;
+    final ranked = large ? await _rankCandidates(candidates, onStatus: onStatus) : candidates;
     Object? lastError;
     for (final c in ranked) {
       try {
+        onStatus?.call('正在下载（${c.label}）…');
         if (large && entry.size >= 8 * 1024 * 1024) {
           try {
             await _downloadParallel(c, temp, entry.size, onProgress);
@@ -190,6 +192,7 @@ class DownloadService {
     String apiUrl = '',
     int expectedBytes = 0,
     void Function(int received, int total)? onProgress,
+    void Function(String status)? onStatus,
   }) async {
     if (Platform.isAndroid && await androidNeedsPermission()) {
       throw const DownloadPermissionRequired();
@@ -218,12 +221,13 @@ class DownloadService {
       add(api, apiUrl, const {'Accept': 'application/octet-stream'}, 'api-asset');
     }
 
-    // 先并发测一下每条链路前 128KB 的速度，避免死守一个很慢的镜像。
-    final ranked = await _rankCandidates(candidates);
+    // 先并发测一下每条链路前 64KB 的速度，避免死守一个很慢的镜像。
+    final ranked = await _rankCandidates(candidates, onStatus: onStatus);
 
     Object? lastError;
     for (final c in ranked) {
       try {
+        onStatus?.call('正在下载（${c.label}）…');
         if (expectedBytes >= 8 * 1024 * 1024) {
           try {
             await _downloadParallel(c, temp, expectedBytes, onProgress);
@@ -257,13 +261,21 @@ class DownloadService {
     throw DownloadException('下载失败：$lastError');
   }
 
-  /// 并发探测前 128KB，按速度降序；没有任何链路出数据时保留原顺序。
-  Future<List<_DownloadCandidate>> _rankCandidates(List<_DownloadCandidate> candidates) async {
+  /// 并发探测前 64KB，按速度降序；没有任何链路出数据时保留原顺序。
+  Future<List<_DownloadCandidate>> _rankCandidates(
+    List<_DownloadCandidate> candidates, {
+    void Function(String status)? onStatus,
+  }) async {
     if (candidates.length < 2) return candidates;
+    onStatus?.call('正在探测加速镜像…');
     final scored = await Future.wait(candidates.map((c) async => (c, await _probe(c))));
     scored.sort((a, b) => b.$2.compareTo(a.$2));
     final withData = scored.where((e) => e.$2 > 0).map((e) => e.$1).toList();
-    if (withData.isEmpty) return candidates;
+    if (withData.isEmpty) {
+      onStatus?.call('镜像未响应，尝试直连…');
+      return candidates;
+    }
+    onStatus?.call('已选择 ${withData.first.label} 链路');
     final noData = scored.where((e) => e.$2 <= 0).map((e) => e.$1).toList();
     return [...withData, ...noData];
   }
@@ -278,16 +290,17 @@ class DownloadService {
         cancelToken: token,
         options: Options(
           responseType: ResponseType.stream,
-          receiveTimeout: const Duration(seconds: 6),
-          sendTimeout: const Duration(seconds: 6),
-          headers: {...c.headers, 'Range': 'bytes=0-262143', 'Accept': 'application/octet-stream'},
+          connectTimeout: const Duration(seconds: 3),
+          receiveTimeout: const Duration(seconds: 3),
+          sendTimeout: const Duration(seconds: 3),
+          headers: {...c.headers, 'Range': 'bytes=0-131071', 'Accept': 'application/octet-stream'},
           validateStatus: (code) => code == 200 || code == 206,
           followRedirects: true,
         ),
       );
       await for (final chunk in resp.data!.stream) {
         bytes += chunk.length;
-        if (bytes >= 128 * 1024 || sw.elapsedMilliseconds > 5000) {
+        if (bytes >= 64 * 1024 || sw.elapsedMilliseconds > 2500) {
           token.cancel('probe done');
           break;
         }
@@ -435,6 +448,7 @@ class DownloadService {
     required List<TreeEntry> entries,
     void Function(int done, int total, String name)? onProgress,
     void Function(int received, int total)? onBytes,
+    void Function(String status)? onStatus,
   }) async {
     var saved = 0;
     var failed = 0;
@@ -443,7 +457,7 @@ class DownloadService {
       final e = entries[i];
       onProgress?.call(i, entries.length, e.name);
       try {
-        await download(repo: repo, ref: ref, entry: e, onProgress: onBytes);
+        await download(repo: repo, ref: ref, entry: e, onProgress: onBytes, onStatus: onStatus);
         saved++;
       } on DownloadPermissionRequired {
         rethrow;

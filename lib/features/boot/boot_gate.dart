@@ -324,26 +324,32 @@ class _BootGateState extends ConsumerState<BootGate> {
       unawaited(_onRepoChanged());
     });
 
-    switch (_step) {
-      case _GateStep.deciding:
-        return const Scaffold(body: SkeletonList(rows: 10));
-      case _GateStep.welcome:
-        return FirstRunWelcomePage(
+    final navigation = widget.child;
+    final Widget? overlay = switch (_step) {
+      _GateStep.deciding => const Scaffold(body: SkeletonList(rows: 10)),
+      _GateStep.welcome => FirstRunWelcomePage(
           repoUrl: ref.watch(configStoreProvider).value.repo.url,
           onRetry: _retryBoot,
           onContinue: _skipParse,
           onBack: _backFromParse,
-        );
-      case _GateStep.speed:
-        return SpeedFirstRunPage(
+        ),
+      _GateStep.speed => SpeedFirstRunPage(
           onDone: (ranked) async => _finishFirstRun(ranked),
           onSkip: () async => _finishFirstRun(const [], skipped: true),
           onBack: _backToRepo,
-        );
-      case _GateStep.token:
-        return TokenStepPage(onDone: _saveToken, onBack: _backFromToken);
-      case _GateStep.done:
-        return widget.child;
-    }
+        ),
+      _GateStep.token => TokenStepPage(onDone: _saveToken, onBack: _backFromToken),
+      _GateStep.done => null,
+    };
+
+    if (overlay == null) return navigation;
+
+    // 关键：首启步骤用 Stack 盖在 Navigator 上，不能把 Navigator 从树里换掉。
+    // 之前 _step 切换时整棵 Navigator/GoRouter 被卸载再挂回，Windows 上会
+    // 出现"解析成功但首页白屏"——路由状态已经丢了。
+    return Stack(
+      fit: StackFit.expand,
+      children: [navigation, overlay],
+    );
   }
 }

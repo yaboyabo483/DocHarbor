@@ -48,7 +48,7 @@ DocHarbor 把这类仓库当成一本书来读：
 ### 更新与多仓库
 
 - 应用进入书架后闲时检查 GitHub 最新 Release，弹出更新内容；下载前并发探测各镜像前 128KB，自动选最快链路，慢链路自动切走
-- 大于 3 MB 的文件下载优先走镜像站
+- 大于 3 MB 的文件优先镜像下载；超过 8 MB 自动多连接分片并行下载
 - 设置 → 离线资料库 → 「一键离线当前仓库」可在后台全量下载整库正文与图片
 - 设置里可手动「检查更新」
 - 支持保存多个在线仓库，在设置 → 资料库 → 常用资料库里随时切换或删除；本地缓存不会被删除
@@ -92,7 +92,7 @@ DocHarbor 把这类仓库当成一本书来读：
 ## 安装
 
 发行包在 [Releases](https://github.com/yaboyabo483/DocHarbor/releases/latest)：
-`DocHarbor-1.0.15-windows-x64-portable.zip` / `docharbor-1.0.15.apk`。
+`DocHarbor-1.0.16-windows-x64-portable.zip` / `docharbor-1.0.16.apk`。
 
 ### Windows（便携版）
 

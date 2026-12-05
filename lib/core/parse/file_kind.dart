@@ -6,6 +6,7 @@ class FileKinds {
   FileKinds._();
 
   static const int maxTextBytes = 4 * 1024 * 1024;
+  static const int maxImageBytes = 12 * 1024 * 1024;
 
   static const Set<String> _imageExts = {
     'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico',
@@ -51,7 +52,10 @@ class FileKinds {
     if (ext == 'md' || ext == 'markdown') {
       return size > maxTextBytes ? FileKind.binary : FileKind.markdown;
     }
-    if (isImage(path)) return FileKind.image;
+    if (isImage(path)) {
+      // 几十 MB 的 BMP/TIFF 读进内存会直接卡死，按二进制处理，走下载。
+      return size > maxImageBytes ? FileKind.binary : FileKind.image;
+    }
     if (_textExts.contains(ext)) {
       return size > maxTextBytes ? FileKind.binary : FileKind.text;
     }

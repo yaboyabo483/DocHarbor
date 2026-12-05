@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
@@ -97,7 +98,7 @@ class DownloadService {
 
     final rawUrl = Urls.raw(repo, ref, entry.path);
     final large = entry.size > 3 * 1024 * 1024;
-    final candidates = <({Dio client, String url, Map<String, String> headers, String label})>[];
+    final candidates = <_DownloadCandidate>[];
     final seen = <String>{};
     void add(Dio client, String url, Map<String, String> headers, String label) {
       if (!seen.add(url)) return;
@@ -114,23 +115,25 @@ class DownloadService {
     add(plain, Urls.jsDelivr(repo, ref, entry.path), const {}, 'jsdelivr');
     add(api, Urls.apiRaw(repo, ref, entry.path), const {'Accept': 'application/vnd.github.raw'}, 'api');
 
+    final ranked = large ? await _rankCandidates(candidates) : candidates;
     Object? lastError;
-    for (final c in candidates) {
+    for (final c in ranked) {
       try {
-        await c.client.download(
-          c.url,
-          temp.path,
-          deleteOnError: true,
-          options: Options(
-            receiveTimeout: const Duration(seconds: 90),
-            sendTimeout: const Duration(seconds: 20),
-            headers: c.headers,
-            followRedirects: true,
-          ),
-          onReceiveProgress: onProgress,
-        );
-        if (!await temp.exists() || await temp.length() == 0) {
-          throw DownloadException('下载内容为空');
+        if (large && entry.size >= 8 * 1024 * 1024) {
+          try {
+            await _downloadParallel(c, temp, entry.size, onProgress);
+          } catch (e) {
+            // 有些镜像/服务器不支持 Range，退回单连接。
+            Log.w('download', '分片下载失败，改单连接（${c.label}）：$e');
+            await _downloadOnce(c, temp, onProgress);
+          }
+        } else {
+          await _downloadOnce(c, temp, onProgress);
+        }
+        final length = await temp.exists() ? await temp.length() : 0;
+        if (length < 1024) throw DownloadException('下载内容异常');
+        if (entry.size > 0 && length != entry.size) {
+          throw DownloadException('文件大小不匹配（$length/${entry.size}）');
         }
         final saved = await _saveToDestination(temp, safe);
         try {
@@ -221,7 +224,16 @@ class DownloadService {
     Object? lastError;
     for (final c in ranked) {
       try {
-        await _downloadOnce(c, temp, onProgress);
+        if (expectedBytes >= 8 * 1024 * 1024) {
+          try {
+            await _downloadParallel(c, temp, expectedBytes, onProgress);
+          } catch (e) {
+            Log.w('update', '分片下载失败，改单连接（${c.label}）：$e');
+            await _downloadOnce(c, temp, onProgress);
+          }
+        } else {
+          await _downloadOnce(c, temp, onProgress);
+        }
         final length = await temp.exists() ? await temp.length() : 0;
         if (length < 1024) throw DownloadException('下载内容异常');
         if (expectedBytes > 0 && length != expectedBytes) {
@@ -299,6 +311,11 @@ class DownloadService {
     final watchdog = Timer.periodic(const Duration(seconds: 2), (_) {
       if (sw.elapsed > const Duration(seconds: 12) && received < 64 * 1024) {
         cancel.cancel('slow');
+        return;
+      }
+      final seconds = sw.elapsedMilliseconds / 1000;
+      if (seconds > 25 && received / seconds < 25 * 1024) {
+        cancel.cancel('slow');
       }
     });
     try {
@@ -321,6 +338,95 @@ class DownloadService {
     } finally {
       watchdog.cancel();
     }
+  }
+
+  /// 大文件多连接分片：单个连接被镜像限速时，8~12 路并行通常能显著提速。
+  /// 服务器不支持 Range（返回 200）时抛错，外层退回单连接。
+  Future<void> _downloadParallel(
+    _DownloadCandidate c,
+    File temp,
+    int total,
+    void Function(int received, int total)? onProgress,
+  ) async {
+    if (total <= 0) throw DownloadException('文件大小未知，无法分片');
+    final chunkCount = (total / (8 * 1024 * 1024)).ceil().clamp(2, 12);
+    final chunkSize = (total / chunkCount).ceil();
+    final parts = List<File?>.filled(chunkCount, null);
+    final cancel = CancelToken();
+    var received = 0;
+    var lastReport = 0;
+    final sw = Stopwatch()..start();
+    final watchdog = Timer.periodic(const Duration(seconds: 5), (_) {
+      final seconds = sw.elapsedMilliseconds / 1000;
+      if (seconds > 20 && received / seconds < 30 * 1024) {
+        cancel.cancel('slow');
+      }
+    });
+
+    try {
+      await Future.wait(List.generate(chunkCount, (i) async {
+        final start = i * chunkSize;
+        if (start >= total) return;
+        final end = min(start + chunkSize - 1, total - 1);
+        final part = File('${temp.path}.part$i');
+        parts[i] = part;
+        final resp = await c.client.get<ResponseBody>(
+          c.url,
+          cancelToken: cancel,
+          options: Options(
+            responseType: ResponseType.stream,
+            receiveTimeout: const Duration(minutes: 5),
+            sendTimeout: const Duration(seconds: 20),
+            headers: {...c.headers, 'Accept': 'application/octet-stream', 'Range': 'bytes=$start-$end'},
+            validateStatus: (code) => code == 206,
+            followRedirects: true,
+          ),
+        );
+        final sink = part.openWrite();
+        try {
+          await for (final chunk in resp.data!.stream) {
+            sink.add(chunk);
+            received += chunk.length;
+            final now = sw.elapsedMilliseconds;
+            if (now - lastReport > 200) {
+              lastReport = now;
+              onProgress?.call(received, total);
+            }
+          }
+        } finally {
+          await sink.close();
+        }
+        if (await part.length() != end - start + 1) {
+          throw DownloadException('分片大小不匹配');
+        }
+      }, ));
+    } catch (e) {
+      cancel.cancel('abort');
+      for (final part in parts) {
+        try {
+          await part?.delete();
+        } catch (_) {}
+      }
+      rethrow;
+    } finally {
+      watchdog.cancel();
+    }
+
+    final sink = temp.openWrite();
+    try {
+      for (final part in parts) {
+        if (part != null) await sink.addStream(part.openRead());
+      }
+    } finally {
+      await sink.close();
+    }
+    for (final part in parts) {
+      try {
+        await part?.delete();
+      } catch (_) {}
+    }
+    if (await temp.length() != total) throw DownloadException('分片合并后大小不匹配');
+    onProgress?.call(total, total);
   }
 
   Future<DownloadBatchResult> downloadMany({

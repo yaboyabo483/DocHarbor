@@ -4,7 +4,7 @@ publish_to: none
 homepage: https://github.com/yaboyabo483/DocHarbor
 repository: https://github.com/yaboyabo483/DocHarbor
 issue_tracker: https://github.com/yaboyabo483/DocHarbor/issues
-version: 1.0.15+16
+version: 1.0.16+17
 
 environment:
   sdk: ">=3.4.0 <4.0.0"

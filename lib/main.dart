@@ -15,6 +15,7 @@ import 'core/boot/prefetch_queue.dart';
 import 'core/config/config_model.dart';
 import 'core/config/config_store.dart';
 import 'core/io/logging.dart';
+import 'core/io/download_service.dart';
 import 'core/io/media_cache.dart';
 import 'core/io/portable_paths.dart';
 import 'core/net/dio_factory.dart';
@@ -163,6 +164,13 @@ Future<void> _boot() async {
     concurrency: configStore.value.prefetch.wifiConcurrency,
   );
 
+  final download = DownloadService(
+    plain: plainDio,
+    api: githubDio,
+    config: configStore,
+    paths: paths,
+  );
+
   final controller = RepoController(
     configStore: configStore,
     store: store,
@@ -192,6 +200,7 @@ Future<void> _boot() async {
     speed: speed,
     chain: chain,
     media: media,
+    download: download,
     prefetch: prefetch,
     connectivity: connectivity,
     controller: controller,

@@ -20,6 +20,7 @@ class ResolvedLink {
     this.anchor,
     this.path,
     this.isAttachment = false,
+    this.isFolder = false,
   });
 
   final String raw;
@@ -27,16 +28,20 @@ class ResolvedLink {
   final String? docId;
   final String? anchor;
 
-  /// 规范化后的仓库内路径（文档或附件）。
+  /// 规范化后的仓库内路径（文档、目录或附件）。
   final String? path;
   final bool isAttachment;
+
+  /// 指向一个没有 README 的目录：交给阅读器显示目录里的文件列表。
+  final bool isFolder;
 
   bool get navigable => kind != EdgeKind.missing && kind != EdgeKind.external;
 }
 
+const Set<String> _readmeNames = {'readme.md', 'readme.markdown', 'readme.txt', 'readme'};
+
 /// 扫描 + 解析 markdown 内部链接。纯函数，可直接单测。
-class LinkScanner {
-  /// 围栏代码与行内代码里的 `[x](y)` 不是链接，必须先遮掉，否则会造出假边。
+class LinkScanner {  /// 围栏代码与行内代码里的 `[x](y)` 不是链接，必须先遮掉，否则会造出假边。
   static String maskCode(String markdown) {
     final out = <String>[];
     var inFence = false;
@@ -227,6 +232,20 @@ class LinkResolver {
           anchor: anchor,
           path: readme,
         );
+      }
+      // 纯文件目录：没有 README 也允许点进去看文件列表
+      return ResolvedLink(raw: href, kind: kind, anchor: anchor, path: dirMatch, isFolder: true);
+    }
+
+    // 指向 "目录/README.md"、但该目录其实没有 README 的死链：
+    // 按目录处理，显示目录里的文件，而不是"目标缺失"。
+    final base = p.posix.basename(clean).toLowerCase();
+    if (_readmeNames.contains(base)) {
+      final parent = p.posix.dirname(clean);
+      final dir = parent == '.' || parent == '/' ? '' : parent;
+      final match = _matchDir(dir);
+      if (match != null) {
+        return ResolvedLink(raw: href, kind: kind, anchor: anchor, path: match, isFolder: true);
       }
     }
 

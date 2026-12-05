@@ -11,7 +11,7 @@
 [![Flutter](https://img.shields.io/badge/Flutter-3.50-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
 [![Platform](https://img.shields.io/badge/Windows%20%7C%20Android-x64%20%2F%20arm64-2B3A8F)](#安装)
 [![CI](https://github.com/yaboyabo483/DocHarbor/actions/workflows/ci.yml/badge.svg)](https://github.com/yaboyabo483/DocHarbor/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/tests-90%20passed-2ea44f)](test)
+[![Tests](https://img.shields.io/badge/tests-99%20passed-2ea44f)](test)
 [![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange)](LICENSE)
 
 </div>
@@ -45,6 +45,16 @@ DocHarbor 把这类仓库当成一本书来读：
 - 完整性启发式：字数过少 / 只有标题 / 含 TODO 的文档降饱和 + 角标（可关）
 - 收藏、最近阅读、本地笔记、阅读进度记忆（下次打开续读上次那篇）
 
+### 宽容模式
+
+- 设置里切换：`当前：严格模式 -- 仅显示文章` / `当前：宽容模式 -- 显示所有文件`
+- 宽容模式显示完整 GitHub 文件树：目录、子目录、非 README 文件全部可见
+- 文本/代码文件（`.java`、`.py`、`.json` 等）直接在应用内以等宽文本查看；图片可预览
+- apk / pdf / doc 等二进制文件提示「暂不支持浏览该文件，点击下载到本地查看」
+- 目录页支持单文件下载、批量选择下载、整目录（含子目录）一键下载；保存目录可在设置里指定
+- 没有 README 的目录也能点开显示文件列表；markdown 里指向不存在的 `目录/README.md` 会回落到该目录，而不是提示断链
+- Android 10+ 保存到公共 `Download` 目录；Android 9 及以下首次下载会申请存储权限
+
 ### 离线
 
 - 「保存离线副本」支持三档范围（当前文档 / 当前目录 / 全仓库），带体积预估
@@ -74,7 +84,7 @@ DocHarbor 把这类仓库当成一本书来读：
 ## 安装
 
 发行包在 [Releases](https://github.com/yaboyabo483/DocHarbor/releases/latest)：
-`DocHarbor-1.0.7-windows-x64-portable.zip` / `docharbor-1.0.7.apk`。
+`DocHarbor-1.0.8-windows-x64-portable.zip` / `docharbor-1.0.8.apk`。
 
 ### Windows（便携版）
 
@@ -244,7 +254,7 @@ SNI、证书校验全部保持原域名。实测：只把裸 Socket 交回去、
 ## 测试
 
 ```
-flutter test   →  90 passed
+flutter test   →  99 passed
 ```
 
 覆盖：锚点生成（含中文与重名）、链接解析（`./` `../` 根路径 大小写 断链 越界）、

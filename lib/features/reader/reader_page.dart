@@ -9,6 +9,7 @@ import '../../app/providers.dart';
 import '../../core/parse/html_inline.dart';
 import '../../domain/models/snapshot_scope.dart';
 import '../common/widgets.dart';
+import 'file_views.dart';
 import 'markdown_view.dart';
 
 class ReaderPage extends ConsumerStatefulWidget {
@@ -92,6 +93,10 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
       );
       return;
     }
+    if (resolved.folder != null) {
+      controller.openFolder(resolved.folder!);
+      return;
+    }
     final docId = resolved.docId;
     if (docId != null && controller.docs.containsKey(docId)) {
       widget.onOpenDoc(docId, anchor: resolved.anchor);
@@ -99,6 +104,11 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
       return;
     }
     if (resolved.attachment != null) {
+      final entry = controller.entryAt(resolved.attachment!);
+      if (entry != null) {
+        await controller.openFile(entry);
+        return;
+      }
       await _showAttachment(resolved.attachment!);
       return;
     }
@@ -197,6 +207,9 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
   Widget build(BuildContext context) {
     final controller = ref.watch(controllerProvider);
     final scheme = Theme.of(context).colorScheme;
+
+    if (controller.currentFile != null) return const FileView();
+    if (controller.currentFolderPath != null) return FolderView(path: controller.currentFolderPath!);
 
     if (controller.currentDocId == null) {
       return controller.hasTree

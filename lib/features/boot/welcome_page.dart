@@ -47,7 +47,9 @@ class FirstRunWelcomePage extends ConsumerWidget {
     final status = failed
         ? (controller.fatalError ?? '目录加载失败，请检查网络后重试')
         : ready
-            ? '已解析 ${controller.docCount} 篇文档 · 来源 ${controller.sourceLabel}'
+            ? '已解析 ${controller.docCount} 篇文章'
+                '${controller.lenient && controller.fileCount > controller.docCount ? ' · ${controller.fileCount} 个文件' : ''}'
+                ' · 来源 ${controller.sourceLabel}'
             : controller.phase == BootPhase.networkLoading
                 ? '正在读取文件树…'
                 : '正在连接 GitHub…';

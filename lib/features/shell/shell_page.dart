@@ -63,6 +63,11 @@ class _ShellPageState extends ConsumerState<ShellPage> {
     context.go('/doc?id=${Uri.encodeQueryComponent(id)}$a');
   }
 
+  void _activateReader() {
+    _scaffoldKey.currentState?.closeDrawer();
+    if (_tab != 0) setState(() => _tab = 0);
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = ref.watch(controllerProvider);
@@ -125,7 +130,7 @@ class _ShellPageState extends ConsumerState<ShellPage> {
           onMenu: wide ? null : () => _scaffoldKey.currentState?.openDrawer(),
           onOpenDoc: _openDoc,
         ),
-        drawer: wide ? null : Drawer(child: SafeArea(child: TreePanel(onOpenDoc: _openDoc))),
+        drawer: wide ? null : Drawer(child: SafeArea(child: TreePanel(onOpenDoc: _openDoc, onActivateReader: _activateReader))),
         body: Column(
           children: [
             const _StatusStrip(),
@@ -234,7 +239,7 @@ class _NarrowBody extends StatelessWidget {
         TreePanel(onOpenDoc: (id, {anchor}) {
           onTab(0);
           onOpenDoc(id, anchor: anchor);
-        }),
+        }, onActivateReader: () => onTab(0)),
         const SearchPage(),
         const SnapshotPage(),
         const SettingsPage(),

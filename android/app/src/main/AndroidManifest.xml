@@ -3,6 +3,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- connectivity_plus 读网络状态需要它，否则部分机型上启动期探测直接抛 SecurityException -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Android 9 及以下保存文件到公共下载目录；Android 10+ 走 MediaStore，不需要此权限 -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
     <application
         android:label="DocHarbor"
         android:name="${applicationName}"

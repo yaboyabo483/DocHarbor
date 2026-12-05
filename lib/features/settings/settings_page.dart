@@ -127,6 +127,57 @@ class SettingsPage extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 12),
+        SectionCard(
+          title: '浏览与下载',
+          icon: Icons.folder_copy_outlined,
+          children: [
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: config.browse.lenient,
+              onChanged: (v) async {
+                await patch((c) => c.copyWith(browse: c.browse.copyWith(lenient: v)));
+                controller.rebuildTreeForMode();
+              },
+              title: const Text('宽容模式'),
+              subtitle: Text(
+                config.browse.lenient ? '当前：宽容模式 -- 显示所有文件' : '当前：严格模式 -- 仅显示文章',
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                '完整文件树；文本文件直接打开，其他文件下载到本地查看。',
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(color: Theme.of(context).colorScheme.outline),
+              ),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('下载保存目录'),
+              subtitle: Text(
+                config.browse.downloadDir.isEmpty
+                    ? '默认：${services.download.defaultDirLabel}'
+                    : config.browse.downloadDir,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: const Icon(Icons.edit_outlined, size: 18),
+              onTap: () async {
+                final v = await _promptText(
+                  context,
+                  '下载保存目录（留空 = 默认）',
+                  config.browse.downloadDir,
+                );
+                if (v == null) return;
+                await patch((c) => c.copyWith(browse: c.browse.copyWith(downloadDir: v.trim())));
+              },
+            ),
+            Text(
+              'Android 10 及以上保存到公共 Download 目录；更早版本首次下载会申请存储权限。',
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(color: Theme.of(context).colorScheme.outline),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
         const LibrarySection(),
         const SizedBox(height: 12),
         const TokenSection(),

@@ -1,0 +1,261 @@
+import 'dart:io';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+import '../../domain/models/repo_ref.dart';
+import '../../domain/models/tree_snapshot.dart';
+import '../config/config_store.dart';
+import '../net/urls.dart';
+import 'logging.dart';
+import 'portable_paths.dart';
+
+class DownloadException implements Exception {
+  DownloadException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// Android 9 及以下写公共 Downloads 需要存储权限；UI 收到这个异常后弹确认再申请。
+class DownloadPermissionRequired implements Exception {
+  const DownloadPermissionRequired();
+}
+
+class DownloadBatchResult {
+  const DownloadBatchResult({required this.saved, required this.failed, required this.errors});
+
+  final int saved;
+  final int failed;
+  final List<String> errors;
+}
+
+/// 文件下载：先写缓存临时文件，再按平台保存到用户在设置里指定的目录。
+/// 下载链路复用测速后的 IP 覆盖：raw → jsDelivr → API raw。
+class DownloadService {
+  DownloadService({
+    required this.plain,
+    required this.api,
+    required this.config,
+    required this.paths,
+  });
+
+  final Dio plain;
+  final Dio api;
+  final ConfigStore config;
+  final AppPaths paths;
+
+  static const MethodChannel _channel = MethodChannel('docharbor/downloads');
+
+  String get configuredDir => config.value.browse.downloadDir.trim();
+
+  String get defaultDirLabel => Platform.isAndroid ? 'Download/DocHarbor' : '系统下载目录/DocHarbor';
+
+  String get displayDir => configuredDir.isEmpty ? defaultDirLabel : configuredDir;
+
+  Future<bool> androidNeedsPermission() async {
+    if (!Platform.isAndroid) return false;
+    try {
+      final has = await _channel.invokeMethod<bool>('hasWritePermission');
+      return has == false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> requestAndroidPermission() async {
+    if (!Platform.isAndroid) return true;
+    try {
+      return await _channel.invokeMethod<bool>('requestWritePermission') ?? false;
+    } catch (e) {
+      Log.w('download', '申请存储权限失败：$e');
+      return false;
+    }
+  }
+
+  Future<String> download({
+    required RepoRef repo,
+    required String ref,
+    required TreeEntry entry,
+    void Function(int received, int total)? onProgress,
+  }) async {
+    if (Platform.isAndroid && await androidNeedsPermission()) {
+      throw const DownloadPermissionRequired();
+    }
+
+    final tempDir = Directory(p.join(paths.cacheDir.path, 'downloads'));
+    await tempDir.create(recursive: true);
+    final safe = _safeName(entry.name);
+    final temp = File(p.join(tempDir.path, '${DateTime.now().microsecondsSinceEpoch}_$safe'));
+
+    final candidates = <({Dio client, String url, Map<String, String> headers})>[
+      (client: plain, url: Urls.raw(repo, ref, entry.path), headers: const {}),
+      (client: plain, url: Urls.jsDelivr(repo, ref, entry.path), headers: const {}),
+      (
+        client: api,
+        url: Urls.apiRaw(repo, ref, entry.path),
+        headers: const {'Accept': 'application/vnd.github.raw'},
+      ),
+    ];
+
+    Object? lastError;
+    for (final c in candidates) {
+      try {
+        await c.client.download(
+          c.url,
+          temp.path,
+          deleteOnError: true,
+          options: Options(
+            receiveTimeout: const Duration(seconds: 90),
+            sendTimeout: const Duration(seconds: 20),
+            headers: c.headers,
+            followRedirects: true,
+          ),
+          onReceiveProgress: onProgress,
+        );
+        if (!await temp.exists() || await temp.length() == 0) {
+          throw DownloadException('下载内容为空');
+        }
+        final saved = await _saveToDestination(temp, safe);
+        try {
+          await temp.delete();
+        } catch (_) {}
+        Log.i('download', '已保存 ${entry.path} → $saved');
+        return saved;
+      } catch (e) {
+        lastError = e;
+        if (e is DownloadPermissionRequired) rethrow;
+        Log.w('download', '下载失败（${c.url}）：$e');
+        try {
+          if (await temp.exists()) await temp.delete();
+        } catch (_) {}
+      }
+    }
+    throw DownloadException('下载失败：$lastError');
+  }
+
+  Future<DownloadBatchResult> downloadMany({
+    required RepoRef repo,
+    required String ref,
+    required List<TreeEntry> entries,
+    void Function(int done, int total, String name)? onProgress,
+  }) async {
+    var saved = 0;
+    var failed = 0;
+    final errors = <String>[];
+    for (var i = 0; i < entries.length; i++) {
+      final e = entries[i];
+      onProgress?.call(i, entries.length, e.name);
+      try {
+        await download(repo: repo, ref: ref, entry: e);
+        saved++;
+      } on DownloadPermissionRequired {
+        rethrow;
+      } catch (err) {
+        failed++;
+        errors.add('${e.name}: $err');
+      }
+    }
+    onProgress?.call(entries.length, entries.length, '');
+    return DownloadBatchResult(saved: saved, failed: failed, errors: errors);
+  }
+
+  Future<String> _saveToDestination(File temp, String name) async {
+    if (Platform.isAndroid) {
+      final relative = _androidRelativeDir(configuredDir);
+      try {
+        final saved = await _channel.invokeMethod<String>('saveFile', {
+          'tempPath': temp.path,
+          'fileName': name,
+          'relativeDir': relative,
+          'mimeType': _mimeOf(name),
+        });
+        if (saved == null || saved.isEmpty) throw DownloadException('系统未返回保存位置');
+        return saved;
+      } on PlatformException catch (e) {
+        if (e.code == 'permission_required') throw const DownloadPermissionRequired();
+        throw DownloadException(e.message ?? '保存失败');
+      } on MissingPluginException {
+        throw DownloadException('当前安装包缺少 Android 保存插件');
+      }
+    }
+
+    Directory dir;
+    final configured = configuredDir;
+    if (configured.isNotEmpty) {
+      dir = Directory(configured);
+    } else {
+      Directory? downloads;
+      try {
+        downloads = await getDownloadsDirectory();
+      } catch (_) {}
+      dir = Directory(p.join(downloads?.path ?? p.join(paths.root.path, 'downloads'), 'DocHarbor'));
+    }
+    await dir.create(recursive: true);
+    final target = _uniqueTarget(dir, name);
+    await temp.copy(target.path);
+    return target.path;
+  }
+
+  static String _androidRelativeDir(String configured) {
+    var s = configured.replaceAll('\\', '/').trim();
+    if (s.isEmpty) return 'Download/DocHarbor';
+    const prefix = '/storage/emulated/0/';
+    if (s.startsWith(prefix)) s = s.substring(prefix.length);
+    if (s.startsWith('/sdcard/')) s = s.substring('/sdcard/'.length);
+    if (s.startsWith('/mnt/sdcard/')) s = s.substring('/mnt/sdcard/'.length);
+    s = s.replaceFirst(RegExp(r'^/+'), '');
+    final lower = s.toLowerCase();
+    if (lower == 'download') return 'Download/DocHarbor';
+    if (lower.startsWith('download/')) return s;
+    return 'Download/$s';
+  }
+
+  static final RegExp _badChars = RegExp(r'[\\/:*?"<>|\x00-\x1f]');
+
+  static String _safeName(String name) {
+    final cleaned = name.replaceAll(_badChars, '_').trim();
+    return cleaned.isEmpty ? 'download' : cleaned;
+  }
+
+  static File _uniqueTarget(Directory dir, String name) {
+    var target = File(p.join(dir.path, name));
+    if (!target.existsSync()) return target;
+    final ext = p.extension(name);
+    final base = p.basenameWithoutExtension(name);
+    for (var i = 1; i < 1000; i++) {
+      target = File(p.join(dir.path, '$base ($i)$ext'));
+      if (!target.existsSync()) return target;
+    }
+    return File(p.join(dir.path, '${DateTime.now().millisecondsSinceEpoch}_$name'));
+  }
+
+  static String _mimeOf(String name) {
+    final ext = p.extension(name).replaceFirst('.', '').toLowerCase();
+    return switch (ext) {
+      'apk' => 'application/vnd.android.package-archive',
+      'pdf' => 'application/pdf',
+      'zip' => 'application/zip',
+      'png' => 'image/png',
+      'jpg' || 'jpeg' => 'image/jpeg',
+      'gif' => 'image/gif',
+      'webp' => 'image/webp',
+      'svg' => 'image/svg+xml',
+      'mp3' => 'audio/mpeg',
+      'mp4' => 'video/mp4',
+      'txt' || 'md' || 'log' => 'text/plain',
+      'json' => 'application/json',
+      'doc' => 'application/msword',
+      'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'xls' => 'application/vnd.ms-excel',
+      'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'ppt' => 'application/vnd.ms-powerpoint',
+      'pptx' => 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      _ => 'application/octet-stream',
+    };
+  }
+}

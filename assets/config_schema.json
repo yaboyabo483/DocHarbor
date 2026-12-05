@@ -21,6 +21,13 @@
         "autoSyncWifiOnly": { "type": "boolean" }
       }
     },
+    "browse": {
+      "type": "object",
+      "properties": {
+        "lenient": { "type": "boolean", "description": "宽容模式：显示完整文件树" },
+        "downloadDir": { "type": "string", "description": "下载保存目录，空串=平台默认" }
+      }
+    },
     "accel": {
       "type": "object",
       "properties": {

@@ -5,6 +5,7 @@ import '../core/boot/connectivity.dart';
 import '../core/boot/orchestrator.dart';
 import '../core/boot/prefetch_queue.dart';
 import '../core/config/config_store.dart';
+import '../core/io/download_service.dart';
 import '../core/io/media_cache.dart';
 import '../core/io/portable_paths.dart';
 import '../core/net/ip_override_adapter.dart';
@@ -25,6 +26,7 @@ class AppServices {
     required this.speed,
     required this.chain,
     required this.media,
+    required this.download,
     required this.prefetch,
     required this.connectivity,
     required this.controller,
@@ -40,6 +42,7 @@ class AppServices {
   final SpeedService speed;
   final SourceChain chain;
   final MediaCache media;
+  final DownloadService download;
   final PrefetchQueue prefetch;
   final ConnectivityWatcher connectivity;
   final RepoController controller;
@@ -67,4 +70,8 @@ final connectivityProvider = Provider<ConnectivityWatcher>(
 
 final mediaCacheProvider = Provider<MediaCache>(
   (ref) => ref.watch(servicesProvider).media,
+);
+
+final downloadProvider = Provider<DownloadService>(
+  (ref) => ref.watch(servicesProvider).download,
 );

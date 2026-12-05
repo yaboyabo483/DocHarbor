@@ -18,6 +18,7 @@ import '../io/media_cache.dart';
 import '../io/portable_paths.dart';
 import '../net/urls.dart';
 import '../parse/doc_discovery.dart';
+import '../parse/file_kind.dart';
 import '../parse/lazy_blocks.dart';
 import '../parse/link_scan.dart';
 import '../parse/nav_build.dart';
@@ -115,6 +116,14 @@ class RepoController extends ChangeNotifier {
   Set<String> orphanGroups = {};
 
   String? currentDocId;
+  String? currentFolderPath;
+  TreeEntry? currentFile;
+  FileKind currentFileKind = FileKind.binary;
+  String? fileText;
+  Uint8List? fileBytes;
+  List<MdBlock> fileBlocks = const [];
+  bool loadingFile = false;
+  String? fileError;
   String? currentMarkdown;
   String? currentSource;
   bool loadingDoc = false;
@@ -136,8 +145,44 @@ class RepoController extends ChangeNotifier {
   String get repoName => repoRef.repo;
   String get displaySource => offline ? '离线缓存' : sourceLabel;
   DocNode? get currentDoc => currentDocId == null ? null : docs[currentDocId!];
-  bool get hasTree => treeSnapshot != null && docs.isNotEmpty;
+  bool get hasTree => treeSnapshot != null && (docs.isNotEmpty || (treeIndex?.blobCount ?? 0) > 0);
+  bool get lenient => config.browse.lenient;
   int get docCount => docs.length;
+  int get fileCount => treeIndex?.blobCount ?? 0;
+
+  bool isCurrentDoc(String id) => currentDocId == id && currentFile == null;
+  bool isCurrentFolder(String path) => currentFolderPath == path && currentDocId == null && currentFile == null;
+  bool isCurrentFile(String path) => currentFile?.path == path;
+
+  TreeEntry? entryAt(String path) => treeIndex?.blob(path);
+
+  List<TreeEntry> folderFiles(String dir) {
+    final index = treeIndex;
+    if (index == null) return const [];
+    final out = index.blobsIn(dir).map(index.blob).whereType<TreeEntry>().toList()
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return out;
+  }
+
+  List<String> folderDirs(String dir) => treeIndex?.childDirs(dir) ?? const [];
+
+  /// 一键下载用：目录下所有文件（含子目录）。
+  List<TreeEntry> folderFilesRecursive(String dir) {
+    final index = treeIndex;
+    if (index == null) return const [];
+    final prefix = dir.isEmpty ? '' : '$dir/';
+    final out = index.byPath.values
+        .where((e) => dir.isEmpty ? true : e.path.startsWith(prefix))
+        .toList()
+      ..sort((a, b) => a.path.toLowerCase().compareTo(b.path.toLowerCase()));
+    return out;
+  }
+
+  String folderTitle(String path) {
+    if (path.isEmpty) return '资料库';
+    final i = path.lastIndexOf('/');
+    return i < 0 ? path : path.substring(i + 1);
+  }
 
   // ---- 启动 ----
   /// 启动入口：并发调用共享同一个 Future。
@@ -275,8 +320,21 @@ class RepoController extends ChangeNotifier {
     final discovery = discoverDocs(treeIndex!);
     docs = discovery.docs;
     orphanGroups = discovery.orphanGroups;
-    repoTree = buildRepoTree(docs);
+    repoTree = _buildRepoTree();
     ref = snapshot.ref;
+
+    if (currentFolderPath != null &&
+        currentFolderPath!.isNotEmpty &&
+        !(treeIndex?.hasDir(currentFolderPath!) ?? false)) {
+      currentFolderPath = null;
+    }
+    if (currentFile != null && !(treeIndex?.hasBlob(currentFile!.path) ?? false)) {
+      currentFile = null;
+      fileText = null;
+      fileBytes = null;
+      fileBlocks = const [];
+      fileError = null;
+    }
 
     await indexStore.saveIndex(
       repoId: repoId,
@@ -296,6 +354,14 @@ class RepoController extends ChangeNotifier {
       currentMarkdown = null;
       blocks = const [];
     }
+    notifyListeners();
+  }
+
+  RepoTree _buildRepoTree() => buildRepoTree(docs, index: treeIndex, showFiles: config.browse.lenient);
+
+  /// 设置里切换严格/宽容模式后，只重建目录树，不重新拉网络。
+  void rebuildTreeForMode() {
+    repoTree = _buildRepoTree();
     notifyListeners();
   }
 
@@ -360,8 +426,40 @@ class RepoController extends ChangeNotifier {
     return Urls.raw(repoRef, ref, path);
   }
 
-  /// 点链接：文档走内部路由，附件走下载卡，断链灰标，外链提示。
-  ({String kind, String? docId, String? anchor, String? attachment, String? raw})? resolveForUi(String href) {
+  /// 非 README 的 markdown 文件里也有相对图片，从它自己的路径解析。
+  String? imageUrlFrom(String fromPath, String href) {
+    final r = resolver;
+    if (r == null) return null;
+    final resolved = r.resolve(fromPath, href);
+    final path = resolved.path;
+    if (path == null) return null;
+    return Urls.raw(repoRef, ref, path);
+  }
+
+  /// 文件视图里的内部链接：文档 / 目录 / 另一个文件都能继续点。
+  Future<void> openLinkFromFile(TreeEntry file, String href) async {
+    final r = resolver;
+    if (r == null) return;
+    final resolved = r.resolve(file.path, href);
+    final path = resolved.path;
+    if (resolved.isFolder && path != null) {
+      openFolder(path);
+      return;
+    }
+    final docId = resolved.docId;
+    if (docId != null && docs.containsKey(docId)) {
+      await openDoc(docId, anchor: resolved.anchor);
+      return;
+    }
+    if (path != null) {
+      final entry = entryAt(path);
+      if (entry != null) await openFile(entry);
+    }
+  }
+
+  /// 点链接：文档走内部路由，目录显示文件列表，附件交给文件视图。
+  ({String kind, String? docId, String? anchor, String? attachment, String? folder, String? raw})?
+      resolveForUi(String href) {
     final r = resolver;
     final id = currentDocId;
     if (r == null || id == null) return null;
@@ -373,6 +471,7 @@ class RepoController extends ChangeNotifier {
       docId: resolved.docId,
       anchor: resolved.anchor,
       attachment: resolved.isAttachment ? resolved.path : null,
+      folder: resolved.isFolder ? resolved.path : null,
       raw: href,
     );
   }
@@ -393,6 +492,80 @@ class RepoController extends ChangeNotifier {
         : (nav.dfsOrder.isNotEmpty ? nav.dfsOrder.first : (docs.isEmpty ? null : docs.keys.first));
     if (target != null) {
       await openDoc(target, preferNetwork: preferNetwork);
+    } else if (docs.isEmpty) {
+      // 纯文件仓库：没有 README 也能进目录看文件
+      openFolder('');
+    }
+  }
+
+  // ---- 目录 / 文件浏览 ----
+
+  void openFolder(String path) {
+    currentFolderPath = path;
+    currentDocId = null;
+    currentMarkdown = null;
+    blocks = const [];
+    outline = const [];
+    currentFile = null;
+    fileText = null;
+    fileBytes = null;
+    fileBlocks = const [];
+    fileError = null;
+    loadingFile = false;
+    loadingDoc = false;
+    notifyListeners();
+  }
+
+  Future<void> openFile(TreeEntry entry) async {
+    final kind = FileKinds.of(entry.path, size: entry.size);
+    currentFile = entry;
+    currentFileKind = kind;
+    currentFolderPath = null;
+    currentDocId = null;
+    currentMarkdown = null;
+    blocks = const [];
+    outline = const [];
+    fileText = null;
+    fileBytes = null;
+    fileBlocks = const [];
+    fileError = null;
+    loadingFile = true;
+    notifyListeners();
+
+    if (kind == FileKind.binary) {
+      loadingFile = false;
+      notifyListeners();
+      return;
+    }
+
+    try {
+      if (kind == FileKind.image) {
+        final bytes = await media.bytes(Urls.raw(repoRef, ref, entry.path));
+        if (currentFile?.path != entry.path) return;
+        fileBytes = bytes;
+        if (bytes == null) fileError = '图片加载失败';
+      } else {
+        if (offline) {
+          if (currentFile?.path != entry.path) return;
+          fileError = '离线模式下无法打开未缓存的文件';
+        } else {
+          final doc = await chain.loadDoc(repoId: repoId, path: entry.path, ref: ref);
+          if (currentFile?.path != entry.path) return;
+          if (doc == null) {
+            fileError = entry.size > 4 * 1024 * 1024 ? '文件超过 4 MB，请下载后查看' : '文件读取失败';
+          } else {
+            fileText = doc.markdown;
+            if (kind == FileKind.markdown) fileBlocks = BlockSplitter.split(doc.markdown);
+          }
+        }
+      }
+    } catch (e) {
+      if (currentFile?.path == entry.path) fileError = '$e';
+    } finally {
+      if (currentFile?.path == entry.path) {
+        loadingFile = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -400,6 +573,13 @@ class RepoController extends ChangeNotifier {
   Future<void> openDoc(String id, {String? anchor, bool preferNetwork = true}) async {
     final node = docs[id];
     if (node == null) return;
+    currentFolderPath = null;
+    currentFile = null;
+    fileText = null;
+    fileBytes = null;
+    fileBlocks = const [];
+    fileError = null;
+    loadingFile = false;
     currentDocId = id;
     pendingAnchor = anchor;
     loadingDoc = true;
@@ -467,7 +647,7 @@ class RepoController extends ChangeNotifier {
         final title = titleFromMarkdown(markdown);
         if (title != null && title != node.title) {
           docs[id] = node.copyWith(title: title, quality: score.level, qualityScore: score.score);
-          repoTree = buildRepoTree(docs);
+          repoTree = _buildRepoTree();
         } else if (node.quality != score.level) {
           docs[id] = node.copyWith(quality: score.level, qualityScore: score.score);
         }
@@ -763,6 +943,11 @@ class RepoController extends ChangeNotifier {
       nav = NavGraph.empty;
       repoTree = RepoTree.empty;
       currentDocId = null;
+      currentFolderPath = null;
+      currentFile = null;
+      fileText = null;
+      fileBytes = null;
+      fileError = null;
       currentMarkdown = null;
       phase = BootPhase.idle;
       warning = '尚未选择资料库';
@@ -776,9 +961,15 @@ class RepoController extends ChangeNotifier {
       chain.useRepo(nextRepo);
       docs = {};
       treeSnapshot = null;
+      treeIndex = null;
       nav = NavGraph.empty;
       repoTree = RepoTree.empty;
       currentDocId = null;
+      currentFolderPath = null;
+      currentFile = null;
+      fileText = null;
+      fileBytes = null;
+      fileError = null;
       currentMarkdown = null;
       ref = next.repo.branch;
     }

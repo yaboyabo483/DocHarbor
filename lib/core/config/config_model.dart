@@ -68,6 +68,29 @@ class RepoConfig {
       );
 }
 
+class BrowseConfig {
+  const BrowseConfig({this.lenient = false, this.downloadDir = ''});
+
+  /// 宽容模式：目录显示仓库全部文件，而不只是 README 文章。
+  final bool lenient;
+
+  /// 下载保存目录；空串 = 平台默认（桌面 Downloads/DocHarbor，
+  /// Android Download/DocHarbor）。
+  final String downloadDir;
+
+  BrowseConfig copyWith({bool? lenient, String? downloadDir}) => BrowseConfig(
+        lenient: lenient ?? this.lenient,
+        downloadDir: downloadDir ?? this.downloadDir,
+      );
+
+  Map<String, dynamic> toJson() => {'lenient': lenient, 'downloadDir': downloadDir};
+
+  factory BrowseConfig.fromJson(Map<String, dynamic> j) => BrowseConfig(
+        lenient: _bool(j['lenient'], false),
+        downloadDir: _str(j['downloadDir'], ''),
+      );
+}
+
 class LaunchConfig {
   const LaunchConfig({
     this.mode = LaunchMode.online,
@@ -370,6 +393,7 @@ class AppConfig {
     this.version = currentVersion,
     this.repo = const RepoConfig(url: ''),
     this.launch = const LaunchConfig(),
+    this.browse = const BrowseConfig(),
     this.accel = const AccelConfig(),
     this.fork = const ForkConfig(),
     this.prefetch = const PrefetchConfig(),
@@ -386,6 +410,7 @@ class AppConfig {
   final int version;
   final RepoConfig repo;
   final LaunchConfig launch;
+  final BrowseConfig browse;
   final AccelConfig accel;
   final ForkConfig fork;
   final PrefetchConfig prefetch;
@@ -401,6 +426,7 @@ class AppConfig {
     int? version,
     RepoConfig? repo,
     LaunchConfig? launch,
+    BrowseConfig? browse,
     AccelConfig? accel,
     ForkConfig? fork,
     PrefetchConfig? prefetch,
@@ -412,6 +438,7 @@ class AppConfig {
         version: version ?? this.version,
         repo: repo ?? this.repo,
         launch: launch ?? this.launch,
+        browse: browse ?? this.browse,
         accel: accel ?? this.accel,
         fork: fork ?? this.fork,
         prefetch: prefetch ?? this.prefetch,
@@ -424,6 +451,7 @@ class AppConfig {
         'version': version,
         'repo': repo.toJson(),
         'launch': launch.toJson(),
+        'browse': browse.toJson(),
         'accel': accel.toJson(),
         'fork': fork.toJson(),
         'prefetch': prefetch.toJson(),
@@ -438,6 +466,7 @@ class AppConfig {
         version: _int(j['version'], currentVersion),
         repo: RepoConfig.fromJson(_map(j['repo'])),
         launch: LaunchConfig.fromJson(_map(j['launch'])),
+        browse: BrowseConfig.fromJson(_map(j['browse'])),
         accel: AccelConfig.fromJson(_map(j['accel'])),
         fork: ForkConfig.fromJson(_map(j['fork'])),
         prefetch: PrefetchConfig.fromJson(_map(j['prefetch'])),

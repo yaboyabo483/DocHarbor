@@ -6,6 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/providers.dart';
 import '../speed/speed_ui.dart';
 
+/// 首启/自动测速的节点选择框是否正开着；更新检查用它避开弹窗叠加。
+final ValueNotifier<bool> speedPickerOpen = ValueNotifier<bool>(false);
+
 /// §4.3.3 此后每次启动：后台静默测速，测完按设置决定弹选择框还是只发 Snackbar。
 /// 挂在 ShellPage 之下（在 Navigator 内部），才能安全地弹窗。
 class SpeedWatcher extends ConsumerStatefulWidget {
@@ -76,6 +79,7 @@ class _SpeedWatcherState extends ConsumerState<SpeedWatcher> {
   Future<void> _openPicker() async {
     if (_prompting || !mounted) return;
     _prompting = true;
+    speedPickerOpen.value = true;
     try {
       final speed = ref.read(speedProvider);
       await showNodePicker(
@@ -87,6 +91,7 @@ class _SpeedWatcherState extends ConsumerState<SpeedWatcher> {
       );
     } finally {
       _prompting = false;
+      speedPickerOpen.value = false;
     }
   }
 

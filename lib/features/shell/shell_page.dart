@@ -12,6 +12,7 @@ import '../settings/settings_page.dart';
 import '../shell/tree_panel.dart';
 import '../snapshot/snapshot_page.dart';
 import '../speed/speed_ui.dart';
+import '../update/update_watcher.dart';
 import 'speed_watcher.dart';
 
 class ShellPage extends ConsumerStatefulWidget {
@@ -123,8 +124,9 @@ class _ShellPageState extends ConsumerState<ShellPage> {
       body = tabBody();
     }
 
-    return SpeedWatcher(
-      child: Scaffold(
+    return UpdateWatcher(
+      child: SpeedWatcher(
+        child: Scaffold(
         key: _scaffoldKey,
         appBar: _TopBar(
           onMenu: wide ? null : () => _scaffoldKey.currentState?.openDrawer(),
@@ -151,6 +153,7 @@ class _ShellPageState extends ConsumerState<ShellPage> {
                   NavigationDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: '设置'),
                 ],
               ),
+        ),
       ),
     );
   }

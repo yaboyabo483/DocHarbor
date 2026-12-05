@@ -32,6 +32,7 @@ import 'core/speed/service.dart';
 import 'core/store/db.dart';
 import 'core/store/index_store.dart';
 import 'core/store/speed_store.dart';
+import 'core/update/update_service.dart';
 import 'domain/models/repo_ref.dart';
 import 'features/boot/startup_failure.dart';
 
@@ -171,6 +172,8 @@ Future<void> _boot() async {
     paths: paths,
   );
 
+  final update = UpdateService(dio: githubDio, store: store);
+
   final controller = RepoController(
     configStore: configStore,
     store: store,
@@ -204,6 +207,7 @@ Future<void> _boot() async {
     prefetch: prefetch,
     connectivity: connectivity,
     controller: controller,
+    update: update,
   );
 
   runApp(

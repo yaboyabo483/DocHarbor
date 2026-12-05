@@ -3,11 +3,15 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
+import '../../core/app_version.dart';
+import '../../core/boot/orchestrator.dart';
 import '../../core/config/config_model.dart';
 import '../../core/io/logging.dart';
+import '../../domain/models/repo_ref.dart';
 import '../../domain/models/snapshot_scope.dart';
 import '../common/widgets.dart';
 import '../speed/speed_ui.dart';
+import '../update/update_ui.dart';
 import 'library_section.dart';
 import 'token_section.dart';
 
@@ -89,10 +93,62 @@ class SettingsPage extends ConsumerWidget {
               onTap: () async {
                 final value = await _promptText(context, '仓库地址', config.repo.url);
                 if (value == null || value.trim().isEmpty) return;
-                await patch((c) => c.copyWith(repo: c.repo.copyWith(url: value.trim())));
+                final parsed = RepoRef.tryParse(value.trim());
+                final url = parsed?.htmlUrl ?? value.trim();
+                await patch((c) {
+                  final saved = _withSaved(c.repo.saved, url);
+                  return c.copyWith(repo: c.repo.copyWith(url: url, branch: '', saved: saved));
+                });
                 await controller.reloadWithConfig();
               },
             ),
+            const Divider(height: 8),
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Row(
+                children: [
+                  Text('常用资料库', style: Theme.of(context).textTheme.titleSmall),
+                  const Spacer(),
+                  TextButton.icon(
+                    onPressed: () => _addRepo(context, patch, controller),
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('添加'),
+                  ),
+                ],
+              ),
+            ),
+            for (final url in _savedUrls(config))
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  url == config.repo.url ? Icons.check_circle_rounded : Icons.public_rounded,
+                  size: 18,
+                  color: url == config.repo.url ? Theme.of(context).colorScheme.primary : null,
+                ),
+                title: Text(
+                  RepoRef.tryParse(url)?.fullName ?? url,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(url, maxLines: 1, overflow: TextOverflow.ellipsis),
+                trailing: PopupMenuButton<String>(
+                  tooltip: '管理',
+                  onSelected: (value) {
+                    if (value == 'switch') {
+                      _switchRepo(patch, controller, url);
+                    } else if (value == 'delete') {
+                      _deleteRepo(context, patch, controller, config, url);
+                    }
+                  },
+                  itemBuilder: (context) => [
+                    if (url != config.repo.url)
+                      const PopupMenuItem(value: 'switch', child: Text('切换到这个仓库')),
+                    const PopupMenuItem(value: 'delete', child: Text('删除')),
+                  ],
+                ),
+                onTap: url == config.repo.url ? null : () => _switchRepo(patch, controller, url),
+              ),
             ListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('默认分支'),
@@ -457,10 +513,19 @@ class SettingsPage extends ConsumerWidget {
                 child: const Text('重置'),
               ),
             ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('检查更新'),
+              subtitle: Text('当前版本 ${AppVersion.current}'),
+              trailing: TextButton(
+                onPressed: () => _checkUpdate(context, ref),
+                child: const Text('检查'),
+              ),
+            ),
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Text(
-                'DocHarbor 1.0.0 · 本地优先/在线优先双模式 · 数据目录 ${services.paths.portable ? '便携（exe 同级 data/）' : '系统应用目录'}',
+                'DocHarbor ${AppVersion.current} · 本地优先/在线优先双模式 · 数据目录 ${services.paths.portable ? '便携（exe 同级 data/）' : '系统应用目录'}',
                 style: Theme.of(context).textTheme.labelSmall,
               ),
             ),
@@ -500,6 +565,92 @@ class SettingsPage extends ConsumerWidget {
         ),
       ],
     );
+  }
+
+  List<String> _savedUrls(AppConfig config) {
+    final out = <String>[...config.repo.saved];
+    final active = config.repo.url.trim();
+    if (active.isNotEmpty && !out.contains(active)) out.insert(0, active);
+    return out;
+  }
+
+  List<String> _withSaved(List<String> saved, String url) {
+    final out = <String>[...saved];
+    if (!out.contains(url)) out.add(url);
+    return out;
+  }
+
+  Future<void> _switchRepo(
+    Future<void> Function(AppConfig Function(AppConfig)) patch,
+    RepoController controller,
+    String url,
+  ) async {
+    await patch((c) {
+      return c.copyWith(
+        repo: c.repo.copyWith(url: url, branch: '', saved: _withSaved(c.repo.saved, url)),
+      );
+    });
+    await controller.reloadWithConfig();
+  }
+
+  Future<void> _addRepo(
+    BuildContext context,
+    Future<void> Function(AppConfig Function(AppConfig)) patch,
+    RepoController controller,
+  ) async {
+    final value = await _promptText(context, '添加在线仓库', 'https://github.com/owner/repo');
+    if (value == null || value.trim().isEmpty) return;
+    final parsed = RepoRef.tryParse(value.trim());
+    if (parsed == null || !parsed.isConfigured) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('看不懂这个仓库地址')));
+      }
+      return;
+    }
+    await _switchRepo(patch, controller, parsed.htmlUrl);
+  }
+
+  Future<void> _deleteRepo(
+    BuildContext context,
+    Future<void> Function(AppConfig Function(AppConfig)) patch,
+    RepoController controller,
+    AppConfig config,
+    String url,
+  ) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('删除资料库'),
+        content: Text('从常用列表移除 $url？本地缓存不会被删除。'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('删除')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final remaining = config.repo.saved.where((e) => e != url).toList();
+    final active = config.repo.url;
+    final next = active == url ? (remaining.isEmpty ? '' : remaining.first) : active;
+    await patch((c) => c.copyWith(repo: c.repo.copyWith(url: next, branch: '', saved: remaining)));
+    await controller.reloadWithConfig();
+  }
+
+  Future<void> _checkUpdate(BuildContext context, WidgetRef ref) async {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(const SnackBar(content: Text('正在检查更新…')));
+    final service = ref.read(updateServiceProvider);
+    final release = await service.latest();
+    if (!context.mounted) return;
+    if (service.lastFailed) {
+      messenger.showSnackBar(const SnackBar(content: Text('检查更新失败，请检查网络或加速节点')));
+      return;
+    }
+    if (release == null || !release.isNewer) {
+      messenger.showSnackBar(SnackBar(content: Text('已是最新版本 ${AppVersion.current}')));
+      return;
+    }
+    await showUpdateDialog(context, release);
   }
 
   Future<String?> _promptText(BuildContext context, String title, String initial) {

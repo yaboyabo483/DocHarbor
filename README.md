@@ -11,7 +11,7 @@
 [![Flutter](https://img.shields.io/badge/Flutter-3.50-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
 [![Platform](https://img.shields.io/badge/Windows%20%7C%20Android-x64%20%2F%20arm64-2B3A8F)](#安装)
 [![CI](https://github.com/yaboyabo483/DocHarbor/actions/workflows/ci.yml/badge.svg)](https://github.com/yaboyabo483/DocHarbor/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/tests-100%20passed-2ea44f)](test)
+[![Tests](https://img.shields.io/badge/tests-103%20passed-2ea44f)](test)
 [![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange)](LICENSE)
 
 </div>
@@ -44,6 +44,12 @@ DocHarbor 把这类仓库当成一本书来读：
 - 图片点击放大、懒加载、失败占位
 - 完整性启发式：字数过少 / 只有标题 / 含 TODO 的文档降饱和 + 角标（可关）
 - 收藏、最近阅读、本地笔记、阅读进度记忆（下次打开续读上次那篇）
+
+### 更新与多仓库
+
+- 应用进入书架后闲时检查 GitHub 最新 Release，弹出更新内容；下载走当前加速节点，完成后直接落到下载目录
+- 设置里可手动「检查更新」
+- 支持保存多个在线仓库，在设置 → 资料库 → 常用资料库里随时切换或删除；本地缓存不会被删除
 
 ### 宽容模式
 
@@ -84,7 +90,7 @@ DocHarbor 把这类仓库当成一本书来读：
 ## 安装
 
 发行包在 [Releases](https://github.com/yaboyabo483/DocHarbor/releases/latest)：
-`DocHarbor-1.0.8-windows-x64-portable.zip` / `docharbor-1.0.8.apk`。
+`DocHarbor-1.0.9-windows-x64-portable.zip` / `docharbor-1.0.9.apk`。
 
 ### Windows（便携版）
 
@@ -254,7 +260,7 @@ SNI、证书校验全部保持原域名。实测：只把裸 Socket 交回去、
 ## 测试
 
 ```
-flutter test   →  100 passed
+flutter test   →  103 passed
 ```
 
 覆盖：锚点生成（含中文与重名）、链接解析（`./` `../` 根路径 大小写 断链 越界）、

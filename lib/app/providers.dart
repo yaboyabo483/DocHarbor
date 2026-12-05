@@ -12,6 +12,7 @@ import '../core/net/ip_override_adapter.dart';
 import '../core/source/chain.dart';
 import '../core/speed/service.dart';
 import '../core/store/db.dart';
+import '../core/update/update_service.dart';
 
 /// 全部长生命周期对象在 main() 里构造一次，避免 Provider 层层依赖与重建。
 class AppServices {
@@ -30,6 +31,7 @@ class AppServices {
     required this.prefetch,
     required this.connectivity,
     required this.controller,
+    required this.update,
   });
 
   final AppPaths paths;
@@ -46,6 +48,7 @@ class AppServices {
   final PrefetchQueue prefetch;
   final ConnectivityWatcher connectivity;
   final RepoController controller;
+  final UpdateService update;
 }
 
 final servicesProvider = Provider<AppServices>(
@@ -74,4 +77,8 @@ final mediaCacheProvider = Provider<MediaCache>(
 
 final downloadProvider = Provider<DownloadService>(
   (ref) => ref.watch(servicesProvider).download,
+);
+
+final updateServiceProvider = Provider<UpdateService>(
+  (ref) => ref.watch(servicesProvider).update,
 );

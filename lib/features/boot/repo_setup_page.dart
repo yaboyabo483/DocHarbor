@@ -165,6 +165,10 @@ class _RepoSetupPageState extends ConsumerState<RepoSetupPage> {
 /// 首启欢迎页，原来的 RepoSetupPage 会被 dispose。先取出 services 再逐步 await。
 Future<void> applyRepoUrl(WidgetRef ref, String url) async {
   final services = ref.read(servicesProvider);
-  await services.config.update((c) => c.copyWith(repo: c.repo.copyWith(url: url)));
+  await services.config.update((c) {
+    final saved = <String>[...c.repo.saved];
+    if (!saved.contains(url)) saved.add(url);
+    return c.copyWith(repo: c.repo.copyWith(url: url, saved: saved));
+  });
   await services.controller.reloadWithConfig();
 }

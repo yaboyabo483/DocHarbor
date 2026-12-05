@@ -46,7 +46,7 @@ class MirrorConfig {
 }
 
 class RepoConfig {
-  const RepoConfig({required this.url, this.branch = '', this.token = ''});
+  const RepoConfig({required this.url, this.branch = '', this.token = '', this.saved = const []});
 
   final String url;
 
@@ -56,15 +56,24 @@ class RepoConfig {
   /// 可选 GitHub PAT：未登录 60 次/小时，填了 5000 次/小时。
   final String token;
 
-  RepoConfig copyWith({String? url, String? branch, String? token}) =>
-      RepoConfig(url: url ?? this.url, branch: branch ?? this.branch, token: token ?? this.token);
+  /// 常用在线仓库；url 是当前仓库，这里保存可随时切换的其它仓库。
+  final List<String> saved;
 
-  Map<String, dynamic> toJson() => {'url': url, 'branch': branch, 'token': token};
+  RepoConfig copyWith({String? url, String? branch, String? token, List<String>? saved}) =>
+      RepoConfig(
+        url: url ?? this.url,
+        branch: branch ?? this.branch,
+        token: token ?? this.token,
+        saved: saved ?? this.saved,
+      );
+
+  Map<String, dynamic> toJson() => {'url': url, 'branch': branch, 'token': token, 'saved': saved};
 
   factory RepoConfig.fromJson(Map<String, dynamic> j) => RepoConfig(
         url: _str(j['url'], ''),
         branch: _str(j['branch'], ''),
         token: _str(j['token'], ''),
+        saved: _strList(j['saved'], const []),
       );
 }
 

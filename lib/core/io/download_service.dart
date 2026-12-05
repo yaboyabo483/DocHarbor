@@ -138,6 +138,60 @@ class DownloadService {
     throw DownloadException('下载失败：$lastError');
   }
 
+  /// 直接下载一个公网 URL（GitHub Release 资产），仍然走同一套保存/权限逻辑。
+  Future<String> downloadFromUrl({
+    required String url,
+    required String fileName,
+    void Function(int received, int total)? onProgress,
+  }) async {
+    if (Platform.isAndroid && await androidNeedsPermission()) {
+      throw const DownloadPermissionRequired();
+    }
+    final tempDir = Directory(p.join(paths.cacheDir.path, 'downloads'));
+    await tempDir.create(recursive: true);
+    final safe = _safeName(fileName);
+    final temp = File(p.join(tempDir.path, '${DateTime.now().microsecondsSinceEpoch}_$safe'));
+
+    final clients = <({Dio client, Map<String, String> headers})>[
+      (client: plain, headers: const {}),
+      (client: api, headers: const {'Accept': 'application/octet-stream'}),
+    ];
+    Object? lastError;
+    for (final c in clients) {
+      try {
+        await c.client.download(
+          url,
+          temp.path,
+          deleteOnError: true,
+          options: Options(
+            receiveTimeout: const Duration(minutes: 10),
+            sendTimeout: const Duration(seconds: 20),
+            headers: {...c.headers, 'Accept': 'application/octet-stream'},
+            followRedirects: true,
+          ),
+          onReceiveProgress: onProgress,
+        );
+        if (!await temp.exists() || await temp.length() == 0) {
+          throw DownloadException('下载内容为空');
+        }
+        final saved = await _saveToDestination(temp, safe);
+        try {
+          await temp.delete();
+        } catch (_) {}
+        Log.i('update', '更新包已保存 → $saved');
+        return saved;
+      } catch (e) {
+        lastError = e;
+        if (e is DownloadPermissionRequired) rethrow;
+        Log.w('update', '更新包下载失败（第 ${clients.indexOf(c) + 1} 条链路）：$e');
+        try {
+          if (await temp.exists()) await temp.delete();
+        } catch (_) {}
+      }
+    }
+    throw DownloadException('下载失败：$lastError');
+  }
+
   Future<DownloadBatchResult> downloadMany({
     required RepoRef repo,
     required String ref,

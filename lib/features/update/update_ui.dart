@@ -171,6 +171,7 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
                         onTapLink: (text, href) {
                           if (href != null) Clipboard.setData(ClipboardData(text: href));
                         },
+                        selectable: false,
                       ),
                     const SizedBox(height: 14),
                     Container(

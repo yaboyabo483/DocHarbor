@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +9,7 @@ import '../../app/providers.dart';
 import '../../core/boot/orchestrator.dart';
 import '../../core/io/download_service.dart';
 import '../../core/parse/file_kind.dart';
+import '../../core/parse/html_inline.dart';
 import '../../domain/models/tree_snapshot.dart';
 import '../common/widgets.dart';
 import 'markdown_view.dart';
@@ -327,6 +329,7 @@ class FileView extends ConsumerWidget {
       final blocks = controller.fileBlocks;
       if (blocks.isEmpty) return const EmptyState(icon: Icons.article_outlined, title: '空文件');
       return ListView.builder(
+        cacheExtent: 2400,
         padding: const EdgeInsets.fromLTRB(28, 8, 28, 32),
         itemCount: blocks.length,
         itemBuilder: (context, i) {
@@ -334,11 +337,12 @@ class FileView extends ConsumerWidget {
           return ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 760),
             child: DocMarkdown(
-              markdown: _prepareImageLinks(ref, file.path, block.source),
+              markdown: _prepareImageLinks(ref, file.path, htmlToMarkdown(block.source)),
               onTapLink: (text, href) {
                 if (href != null) controller.openLinkFromFile(file, href);
               },
               onImageTap: null,
+              selectable: !Platform.isAndroid,
             ),
           );
         },

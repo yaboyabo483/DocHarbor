@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -266,6 +267,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
             controller: _scroll,
             child: CustomScrollView(
               controller: _scroll,
+              cacheExtent: 2400,
               slivers: [
                 SliverToBoxAdapter(child: _Header(doc: doc)),
                 SliverPadding(
@@ -285,6 +287,9 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
                           markdown: _prepare(block.source),
                           onTapLink: _handleLink,
                           onImageTap: _zoomImage,
+                          // Android 上 SelectableText 会和列表滚动手势抢事件，
+                          // 手指上翻时容易跳；桌面仍保留选中复制。
+                          selectable: !Platform.isAndroid,
                         ),
                       );
                     },

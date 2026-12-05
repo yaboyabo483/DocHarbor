@@ -90,10 +90,24 @@ class _DocImage extends ConsumerStatefulWidget {
 class _DocImageState extends ConsumerState<_DocImage> {
   late Future<Uint8List?> _future;
 
+  /// 固定图片高度：占位、加载失败和成功都占同一块空间，滚动时页面不会因为
+  /// 图片从 160px 占位变成真实高度（或 96px 失败态）而整体上跳。
+  static const double _imageHeight = 220;
+
+  bool get _isBadge {
+    final uri = Uri.tryParse(widget.uri);
+    final host = uri?.host.toLowerCase() ?? '';
+    final path = uri?.path.toLowerCase() ?? widget.uri.toLowerCase();
+    return host.contains('shields.io') ||
+        host.contains('badge.fury.io') ||
+        host.contains('travis-ci') ||
+        path.endsWith('.svg');
+  }
+
   @override
   void initState() {
     super.initState();
-    // Future 必须缓存：每次 rebuild 新建 FutureBuilder 会先回到 160px 占位，
+    // Future 必须缓存：每次 rebuild 新建 FutureBuilder 会先回到占位，
     // 长文里的图片会让页面高度反复变化，滚动时一直往上跳。
     _future = ref.read(mediaCacheProvider).bytes(widget.uri);
   }
@@ -111,49 +125,55 @@ class _DocImageState extends ConsumerState<_DocImage> {
     final scheme = Theme.of(context).colorScheme;
     final onTap = widget.onTap;
 
+    // 徽章是 SVG，Flutter 的 Image.memory 解不了；保留一条很窄的占位，
+    // 避免把整篇正文的排版撑开。
+    if (_isBadge) return const SizedBox(height: 14);
+
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
-      child: FutureBuilder<Uint8List?>(
-        future: _future,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return Container(
-              height: 160,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: scheme.surfaceContainerHighest.withValues(alpha: 0.35),
+      child: SizedBox(
+        height: _imageHeight,
+        width: double.infinity,
+        child: FutureBuilder<Uint8List?>(
+          future: _future,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return Container(
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHighest.withValues(alpha: 0.35),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Text('加载图片…', style: Theme.of(context).textTheme.labelSmall),
+              );
+            }
+            final data = snapshot.data;
+            if (data == null) {
+              return Container(
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHighest.withValues(alpha: 0.35),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.broken_image_outlined, size: 16, color: scheme.outline),
+                    const SizedBox(width: 6),
+                    Text('图片加载失败', style: Theme.of(context).textTheme.labelSmall),
+                  ],
+                ),
+              );
+            }
+            return GestureDetector(
+              onTap: onTap == null ? null : () => onTap(widget.uri),
+              child: ClipRRect(
                 borderRadius: BorderRadius.circular(14),
-              ),
-              child: Text('加载图片…', style: Theme.of(context).textTheme.labelSmall),
-            );
-          }
-          final data = snapshot.data;
-          if (data == null) {
-            return Container(
-              height: 96,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: scheme.surfaceContainerHighest.withValues(alpha: 0.35),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.broken_image_outlined, size: 16, color: scheme.outline),
-                  const SizedBox(width: 6),
-                  Text('图片加载失败', style: Theme.of(context).textTheme.labelSmall),
-                ],
+                child: Image.memory(data, fit: BoxFit.contain, height: _imageHeight),
               ),
             );
-          }
-          return GestureDetector(
-            onTap: onTap == null ? null : () => onTap(widget.uri),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(14),
-              child: Image.memory(data, fit: BoxFit.contain),
-            ),
-          );
-        },
+          },
+        ),
       ),
     );
   }

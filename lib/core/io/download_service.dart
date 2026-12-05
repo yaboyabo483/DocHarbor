@@ -139,9 +139,13 @@ class DownloadService {
   }
 
   /// 直接下载一个公网 URL（GitHub Release 资产），仍然走同一套保存/权限逻辑。
+  ///
+  /// 更新包优先走加速镜像（设置里启用的 ghproxy 类模板会自动提取前缀），
+  /// 再回退直连与 API；镜像/直连返回错误页时用文件大小校验拦掉。
   Future<String> downloadFromUrl({
     required String url,
     required String fileName,
+    int expectedBytes = 0,
     void Function(int received, int total)? onProgress,
   }) async {
     if (Platform.isAndroid && await androidNeedsPermission()) {
@@ -152,38 +156,64 @@ class DownloadService {
     final safe = _safeName(fileName);
     final temp = File(p.join(tempDir.path, '${DateTime.now().microsecondsSinceEpoch}_$safe'));
 
-    final clients = <({Dio client, Map<String, String> headers})>[
-      (client: plain, headers: const {}),
-      (client: api, headers: const {'Accept': 'application/octet-stream'}),
-    ];
+    final candidates = <({Dio client, String url, Map<String, String> headers, String label})>[];
+    final seen = <String>{};
+    void add(Dio client, String target, Map<String, String> headers, String label) {
+      if (target.isEmpty || !seen.add(target)) return;
+      candidates.add((client: client, url: target, headers: headers, label: label));
+    }
+
+    final canMirror = url.startsWith('https://github.com/');
+    if (canMirror) {
+      // 复用设置里的 ghproxy 类镜像模板：https://ghproxy.net/https://github.com/...
+      for (final m in config.value.accel.mirrors.where((m) => m.enabled && m.tpl.isNotEmpty)) {
+        final idx = m.tpl.indexOf('https://github.com');
+        if (idx <= 0) continue;
+        var prefix = m.tpl.substring(0, idx);
+        if (!prefix.endsWith('/')) prefix = '$prefix/';
+        add(plain, '$prefix$url', const {}, 'mirror:${m.label}');
+      }
+      for (final prefix in const [
+        'https://ghproxy.net/',
+        'https://ghfast.top/',
+        'https://gh-proxy.com/',
+      ]) {
+        add(plain, '$prefix$url', const {}, 'mirror');
+      }
+    }
+    add(plain, url, const {}, 'direct');
+    add(api, url, const {'Accept': 'application/vnd.github.raw'}, 'api');
+
     Object? lastError;
-    for (final c in clients) {
+    for (final c in candidates) {
       try {
         await c.client.download(
-          url,
+          c.url,
           temp.path,
           deleteOnError: true,
           options: Options(
-            receiveTimeout: const Duration(minutes: 10),
-            sendTimeout: const Duration(seconds: 20),
+            receiveTimeout: const Duration(minutes: 3),
+            sendTimeout: const Duration(seconds: 15),
             headers: {...c.headers, 'Accept': 'application/octet-stream'},
             followRedirects: true,
           ),
           onReceiveProgress: onProgress,
         );
-        if (!await temp.exists() || await temp.length() == 0) {
-          throw DownloadException('下载内容为空');
+        final length = await temp.exists() ? await temp.length() : 0;
+        if (length < 1024) throw DownloadException('下载内容异常');
+        if (expectedBytes > 0 && length != expectedBytes) {
+          throw DownloadException('文件大小不匹配（$length/$expectedBytes）');
         }
         final saved = await _saveToDestination(temp, safe);
         try {
           await temp.delete();
         } catch (_) {}
-        Log.i('update', '更新包已保存 → $saved');
+        Log.i('update', '更新包已保存（${c.label}）→ $saved');
         return saved;
       } catch (e) {
         lastError = e;
         if (e is DownloadPermissionRequired) rethrow;
-        Log.w('update', '更新包下载失败（第 ${clients.indexOf(c) + 1} 条链路）：$e');
+        Log.w('update', '更新包下载失败（${c.label}）：$e');
         try {
           if (await temp.exists()) await temp.delete();
         } catch (_) {}

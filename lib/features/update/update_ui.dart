@@ -83,6 +83,7 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
       final path = await svc.downloadFromUrl(
         url: asset.url,
         fileName: asset.name,
+        expectedBytes: asset.size,
         onProgress: (received, total) {
           if (!mounted) return;
           setState(() {

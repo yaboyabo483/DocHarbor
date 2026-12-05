@@ -133,7 +133,8 @@ class DownloadService {
           await _downloadOnce(c, temp, onProgress);
         }
         final length = await temp.exists() ? await temp.length() : 0;
-        if (length < 1024) throw DownloadException('下载内容异常');
+        // 仓库里很多小 markdown/口诀只有几百字节，不能按更新包的 1KB 下限拦。
+        if (length == 0) throw DownloadException('下载内容为空');
         if (entry.size > 0 && length != entry.size) {
           throw DownloadException('文件大小不匹配（$length/${entry.size}）');
         }

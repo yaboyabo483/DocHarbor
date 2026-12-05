@@ -90,7 +90,7 @@ DocHarbor 把这类仓库当成一本书来读：
 ## 安装
 
 发行包在 [Releases](https://github.com/yaboyabo483/DocHarbor/releases/latest)：
-`DocHarbor-1.0.9-windows-x64-portable.zip` / `docharbor-1.0.9.apk`。
+`DocHarbor-1.0.10-windows-x64-portable.zip` / `docharbor-1.0.10.apk`。
 
 ### Windows（便携版）
 

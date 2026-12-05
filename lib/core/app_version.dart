@@ -2,7 +2,7 @@
 class AppVersion {
   AppVersion._();
 
-  static const String current = '1.0.9';
+  static const String current = '1.0.10';
 
   /// 兼容旧设置页的展示字段。
   static const String display = current;

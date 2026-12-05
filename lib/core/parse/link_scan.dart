@@ -208,7 +208,8 @@ class LinkResolver {
     final endsWithSlash = combined.endsWith('/');
     final clean = endsWithSlash ? combined.substring(0, combined.length - 1) : combined;
 
-    final blobPath = _matchBlob(clean, endsWithSlash: endsWithSlash);
+    final blobPath = _matchBlob(clean, endsWithSlash: endsWithSlash) ??
+        (endsWithSlash ? _matchBlob(clean, endsWithSlash: false) : null);
     if (blobPath != null) {
       final docId = pathToDocId[blobPath];
       return ResolvedLink(

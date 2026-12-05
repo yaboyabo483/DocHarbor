@@ -11,7 +11,7 @@
 [![Flutter](https://img.shields.io/badge/Flutter-3.50-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
 [![Platform](https://img.shields.io/badge/Windows%20%7C%20Android-x64%20%2F%20arm64-2B3A8F)](#安装)
 [![CI](https://github.com/yaboyabo483/DocHarbor/actions/workflows/ci.yml/badge.svg)](https://github.com/yaboyabo483/DocHarbor/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/tests-99%20passed-2ea44f)](test)
+[![Tests](https://img.shields.io/badge/tests-100%20passed-2ea44f)](test)
 [![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange)](LICENSE)
 
 </div>
@@ -254,7 +254,7 @@ SNI、证书校验全部保持原域名。实测：只把裸 Socket 交回去、
 ## 测试
 
 ```
-flutter test   →  99 passed
+flutter test   →  100 passed
 ```
 
 覆盖：锚点生成（含中文与重名）、链接解析（`./` `../` 根路径 大小写 断链 越界）、

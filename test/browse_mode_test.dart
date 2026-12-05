@@ -86,6 +86,12 @@ void main() {
       expect(link.path, 'files');
     });
 
+    test('tree 形式的有效 README 链接仍然打开文章', () {
+      final link = resolver.resolve('README.md', 'docs/README.md/', fromDocId: '');
+      expect(link.isFolder, isFalse);
+      expect(link.docId, 'docs');
+    });
+
     test('真正不存在的目录仍然是断链', () {
       final link = resolver.resolve('README.md', 'nope/README.md', fromDocId: '');
       expect(link.kind, EdgeKind.missing);

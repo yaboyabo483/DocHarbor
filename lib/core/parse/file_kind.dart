@@ -8,12 +8,12 @@ class FileKinds {
   static const int maxTextBytes = 4 * 1024 * 1024;
 
   static const Set<String> _imageExts = {
-    'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'avif', 'ico',
+    'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico',
   };
 
   static const Set<String> _textExts = {
     'txt', 'md', 'markdown', 'json', 'jsonc', 'json5', 'yaml', 'yml', 'xml',
-    'html', 'htm', 'xhtml', 'css', 'scss', 'sass', 'less',
+    'html', 'htm', 'xhtml', 'css', 'scss', 'sass', 'less', 'svg',
     'js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx', 'dart', 'java', 'kt', 'kts',
     'py', 'rb', 'go', 'rs', 'c', 'h', 'cc', 'cpp', 'cxx', 'hpp', 'hh',
     'cs', 'php', 'pl', 'lua', 'r', 'swift', 'm', 'mm', 'scala', 'clj',

@@ -37,13 +37,16 @@ class MainActivity : FlutterActivity() {
                             result.error("bad_args", "缺少临时文件或文件名", null)
                             return@setMethodCallHandler
                         }
-                        try {
-                            result.success(saveFile(tempPath, fileName, relativeDir, mime))
-                        } catch (e: SecurityException) {
-                            result.error("permission_required", e.message, null)
-                        } catch (e: Exception) {
-                            result.error("save_failed", e.message, null)
-                        }
+                        Thread {
+                            try {
+                                val saved = saveFile(tempPath, fileName, relativeDir, mime)
+                                runOnUiThread { result.success(saved) }
+                            } catch (e: SecurityException) {
+                                runOnUiThread { result.error("permission_required", e.message, null) }
+                            } catch (e: Exception) {
+                                runOnUiThread { result.error("save_failed", e.message, null) }
+                            }
+                        }.start()
                     }
                     else -> result.notImplemented()
                 }

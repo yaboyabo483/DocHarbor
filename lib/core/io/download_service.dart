@@ -111,6 +111,12 @@ class DownloadService {
       for (final prefix in _mirrorPrefixes()) {
         add(plain, '$prefix$rawUrl', const {}, 'mirror');
       }
+    } else {
+      // 小文件也先走公共镜像：raw 被 DNS/网络挡住、jsDelivr 不通、
+      // 匿名 API 限流时，只靠那三条链路会全部失败，大文件反而能下。
+      for (final prefix in _mirrorPrefixes(publicFirst: true)) {
+        add(plain, '$prefix$rawUrl', const {}, 'mirror');
+      }
     }
     add(plain, rawUrl, const {}, 'raw');
     add(plain, Urls.jsDelivr(repo, ref, entry.path), const {}, 'jsdelivr');
@@ -130,7 +136,12 @@ class DownloadService {
             await _downloadOnce(c, temp, onProgress);
           }
         } else {
-          await _downloadOnce(c, temp, onProgress);
+          await _downloadOnce(
+            c,
+            temp,
+            onProgress,
+            receiveTimeout: large ? const Duration(minutes: 3) : const Duration(seconds: 45),
+          );
         }
         final length = await temp.exists() ? await temp.length() : 0;
         // 仓库里很多小 markdown/口诀只有几百字节，不能按更新包的 1KB 下限拦。
@@ -156,8 +167,9 @@ class DownloadService {
     throw DownloadException('下载失败：$lastError');
   }
 
-  /// ghproxy 类镜像前缀：设置里启用的模板优先，再补几个常用公共镜像。
-  List<String> _mirrorPrefixes() {
+  /// ghproxy 类镜像前缀；小文件优先用公共镜像，避免设置里一个失效的
+  /// ghproxy 模板把每个小文件都卡十几秒。大文件会先测速，顺序不影响。
+  List<String> _mirrorPrefixes({bool publicFirst = false}) {
     final out = <String>[];
     void add(String prefix) {
       var p = prefix.trim();
@@ -166,19 +178,33 @@ class DownloadService {
       if (!out.contains(p)) out.add(p);
     }
 
+    final configured = <String>[];
     for (final m in config.value.accel.mirrors.where((m) => m.enabled && m.tpl.isNotEmpty)) {
       final idx = m.tpl.indexOf('https://github.com');
-      if (idx > 0) add(m.tpl.substring(0, idx));
+      if (idx > 0) configured.add(m.tpl.substring(0, idx));
     }
-    for (final prefix in const [
-      'https://ghproxy.net/',
+    const defaults = [
       'https://ghfast.top/',
       'https://gh-proxy.com/',
+      'https://ghproxy.net/',
       'https://ghproxy.cc/',
       'https://hub.gitmirror.com/',
       'https://github.moeyy.xyz/',
-    ]) {
-      add(prefix);
+    ];
+    if (publicFirst) {
+      for (final p in defaults) {
+        add(p);
+      }
+      for (final p in configured) {
+        add(p);
+      }
+    } else {
+      for (final p in configured) {
+        add(p);
+      }
+      for (final p in defaults) {
+        add(p);
+      }
     }
     return out;
   }
@@ -317,8 +343,9 @@ class DownloadService {
   Future<void> _downloadOnce(
     _DownloadCandidate c,
     File temp,
-    void Function(int received, int total)? onProgress,
-  ) async {
+    void Function(int received, int total)? onProgress, {
+    Duration receiveTimeout = const Duration(minutes: 3),
+  }) async {
     final cancel = CancelToken();
     var received = 0;
     final sw = Stopwatch()..start();
@@ -339,7 +366,8 @@ class DownloadService {
         deleteOnError: true,
         cancelToken: cancel,
         options: Options(
-          receiveTimeout: const Duration(minutes: 3),
+          receiveTimeout: receiveTimeout,
+          connectTimeout: const Duration(seconds: 5),
           sendTimeout: const Duration(seconds: 15),
           headers: {...c.headers, 'Accept': 'application/octet-stream'},
           followRedirects: true,

@@ -3,8 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/providers.dart';
-import '../../core/store/doc_store.dart';
 import '../common/widgets.dart';
+import 'search_state.dart';
 
 class SearchPage extends ConsumerStatefulWidget {
   const SearchPage({super.key, this.onOpenDoc});
@@ -17,30 +17,36 @@ class SearchPage extends ConsumerStatefulWidget {
 }
 
 class _SearchPageState extends ConsumerState<SearchPage> {
-  final TextEditingController _controller = TextEditingController();
-  List<SearchHit> _hits = const [];
-  bool _searching = false;
-  bool _fts = true;
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: ref.read(searchMemoryProvider).query);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   Future<void> _run(String query) async {
-    if (query.trim().isEmpty) {
-      setState(() => _hits = const []);
-      return;
-    }
-    setState(() => _searching = true);
+    final memory = ref.read(searchMemoryProvider);
+    final q = query.trim();
+    memory.setQuery(q);
+    if (q.isEmpty) return;
+    memory.startSearch();
     final controller = ref.read(controllerProvider);
-    final hits = await controller.search(query);
+    final hits = await controller.search(q);
     if (!mounted) return;
-    setState(() {
-      _hits = hits;
-      _searching = false;
-      _fts = ref.read(servicesProvider).store.ftsReady;
-    });
+    memory.finishSearch(hits, ftsReady: ref.read(servicesProvider).store.ftsReady);
   }
 
   @override
   Widget build(BuildContext context) {
     final controller = ref.watch(controllerProvider);
+    final memory = ref.watch(searchMemoryProvider);
     final scheme = Theme.of(context).colorScheme;
 
     return Padding(
@@ -56,28 +62,26 @@ class _SearchPageState extends ConsumerState<SearchPage> {
             decoration: InputDecoration(
               hintText: '搜索标题与正文（支持离线）',
               prefixIcon: const Icon(Icons.search),
-              suffixIcon: _controller.text.isEmpty
+              suffixIcon: memory.query.isEmpty
                   ? null
                   : IconButton(
                       icon: const Icon(Icons.close, size: 18),
                       onPressed: () {
                         _controller.clear();
-                        setState(() => _hits = const []);
+                        ref.read(searchMemoryProvider).clear();
                       },
                     ),
             ),
-            onChanged: (v) {
-              if (v.isEmpty) setState(() => _hits = const []);
-            },
+            onChanged: (v) => ref.read(searchMemoryProvider).setQuery(v),
           ),
           const SizedBox(height: 6),
           Row(
             children: [
-              Icon(_fts ? Icons.bolt_rounded : Icons.info_outline, size: 13, color: scheme.outline),
+              Icon(memory.fts ? Icons.bolt_rounded : Icons.info_outline, size: 13, color: scheme.outline),
               const SizedBox(width: 4),
               Expanded(
                 child: Text(
-                  _fts ? 'SQLite FTS5 全文索引 · 断网也能搜' : 'FTS5 不可用，已降级为 LIKE 扫描',
+                  memory.fts ? 'SQLite FTS5 全文索引 · 断网也能搜' : 'FTS5 不可用，已降级为 LIKE 扫描',
                   style: Theme.of(context).textTheme.labelSmall?.copyWith(color: scheme.outline),
                 ),
               ),
@@ -86,24 +90,24 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           ),
           const SizedBox(height: 8),
           Expanded(
-            child: _searching
+            child: memory.searching
                 ? const SkeletonList(rows: 6)
-                : _hits.isEmpty
+                : memory.hits.isEmpty
                     ? EmptyState(
                         icon: Icons.manage_search_rounded,
-                        title: _controller.text.isEmpty ? '输入关键词开始搜索' : '没有找到相关内容',
-                        subtitle: _controller.text.isEmpty
+                        title: memory.query.isEmpty ? '输入关键词开始搜索' : '没有找到相关内容',
+                        subtitle: memory.query.isEmpty
                             ? '先读几篇，正文会自动进索引'
                             : '试试更短的词，或先保存离线副本',
                       )
                     : ListView.separated(
-                        itemCount: _hits.length,
+                        itemCount: memory.hits.length,
                         separatorBuilder: (_, __) => Divider(
                           height: 1,
                           color: scheme.outlineVariant.withValues(alpha: 0.4),
                         ),
                         itemBuilder: (context, i) {
-                          final hit = _hits[i];
+                          final hit = memory.hits[i];
                           final title = controller.docs[hit.docId]?.title ?? hit.title;
                           return ListTile(
                             contentPadding: const EdgeInsets.symmetric(horizontal: 4),

@@ -434,6 +434,7 @@ class DownloadService {
     required String ref,
     required List<TreeEntry> entries,
     void Function(int done, int total, String name)? onProgress,
+    void Function(int received, int total)? onBytes,
   }) async {
     var saved = 0;
     var failed = 0;
@@ -442,7 +443,7 @@ class DownloadService {
       final e = entries[i];
       onProgress?.call(i, entries.length, e.name);
       try {
-        await download(repo: repo, ref: ref, entry: e);
+        await download(repo: repo, ref: ref, entry: e, onProgress: onBytes);
         saved++;
       } on DownloadPermissionRequired {
         rethrow;

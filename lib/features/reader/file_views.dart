@@ -479,7 +479,9 @@ Future<void> downloadEntries(BuildContext context, WidgetRef ref, List<TreeEntry
 
   if (!context.mounted) return;
   final total = entries.length;
-  final progress = ValueNotifier<({int done, int total, String name})>((done: 0, total: total, name: ''));
+  final progress = ValueNotifier<({int done, int total, String name, int received, int totalBytes})>(
+    (done: 0, total: total, name: '', received: 0, totalBytes: 0),
+  );
   BuildContext? dialogCtx;
   unawaited(showDialog<void>(
     context: context,
@@ -490,10 +492,15 @@ Future<void> downloadEntries(BuildContext context, WidgetRef ref, List<TreeEntry
         title: const Text('正在下载'),
         content: SizedBox(
           width: 320,
-          child: ValueListenableBuilder<({int done, int total, String name})>(
+          child: ValueListenableBuilder<({int done, int total, String name, int received, int totalBytes})>(
             valueListenable: progress,
             builder: (context, value, _) {
-              final ratio = value.total <= 0 ? null : value.done / value.total;
+              final ratio = value.totalBytes > 0
+                  ? (value.received / value.totalBytes).clamp(0.0, 1.0)
+                  : (value.total <= 0 ? null : value.done / value.total);
+              final detail = value.totalBytes > 0
+                  ? '${_size(value.received)} / ${_size(value.totalBytes)}'
+                  : '';
               return Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -506,6 +513,11 @@ Future<void> downloadEntries(BuildContext context, WidgetRef ref, List<TreeEntry
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.labelSmall,
                   ),
+                  if (detail.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Text(detail, style: Theme.of(context).textTheme.labelSmall),
+                    ),
                 ],
               );
             },
@@ -523,7 +535,20 @@ Future<void> downloadEntries(BuildContext context, WidgetRef ref, List<TreeEntry
       repo: controller.repoRef,
       ref: controller.ref,
       entries: entries,
-      onProgress: (done, total, name) => progress.value = (done: done, total: total, name: name),
+      onProgress: (done, total, name) => progress.value = (
+        done: done,
+        total: total,
+        name: name,
+        received: progress.value.received,
+        totalBytes: progress.value.totalBytes,
+      ),
+      onBytes: (received, totalBytes) => progress.value = (
+        done: progress.value.done,
+        total: progress.value.total,
+        name: progress.value.name,
+        received: received,
+        totalBytes: totalBytes,
+      ),
     );
   } on DownloadPermissionRequired {
     if (dialogCtx?.mounted == true) Navigator.of(dialogCtx!).pop();

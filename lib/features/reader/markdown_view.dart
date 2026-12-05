@@ -77,21 +77,44 @@ class DocMarkdown extends StatelessWidget {
 
 /// 图片一律经 MediaCache 走 Dio（因此命中 §四 的域名覆盖），
 /// 不用 Image.network —— 它自带 HttpClient，绕得过我们的 Adapter，也就绕过了加速。
-class _DocImage extends ConsumerWidget {
+class _DocImage extends ConsumerStatefulWidget {
   const _DocImage({required this.uri, this.onTap});
 
   final String uri;
   final void Function(String url)? onTap;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_DocImage> createState() => _DocImageState();
+}
+
+class _DocImageState extends ConsumerState<_DocImage> {
+  late Future<Uint8List?> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    // Future 必须缓存：每次 rebuild 新建 FutureBuilder 会先回到 160px 占位，
+    // 长文里的图片会让页面高度反复变化，滚动时一直往上跳。
+    _future = ref.read(mediaCacheProvider).bytes(widget.uri);
+  }
+
+  @override
+  void didUpdateWidget(covariant _DocImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.uri != widget.uri) {
+      _future = ref.read(mediaCacheProvider).bytes(widget.uri);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final cache = ref.watch(mediaCacheProvider);
+    final onTap = widget.onTap;
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
-      child: FutureBuilder(
-        future: cache.bytes(uri),
+      child: FutureBuilder<Uint8List?>(
+        future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
             return Container(
@@ -124,7 +147,7 @@ class _DocImage extends ConsumerWidget {
             );
           }
           return GestureDetector(
-            onTap: onTap == null ? null : () => onTap!(uri),
+            onTap: onTap == null ? null : () => onTap(widget.uri),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(14),
               child: Image.memory(data, fit: BoxFit.contain),

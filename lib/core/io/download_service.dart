@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -33,6 +34,8 @@ class DownloadBatchResult {
   final int failed;
   final List<String> errors;
 }
+
+typedef _DownloadCandidate = ({Dio client, String url, Map<String, String> headers, String label});
 
 /// 文件下载：先写缓存临时文件，再按平台保存到用户在设置里指定的目录。
 /// 下载链路复用测速后的 IP 覆盖：raw → jsDelivr → API raw。
@@ -165,6 +168,9 @@ class DownloadService {
       'https://ghproxy.net/',
       'https://ghfast.top/',
       'https://gh-proxy.com/',
+      'https://ghproxy.cc/',
+      'https://hub.gitmirror.com/',
+      'https://github.moeyy.xyz/',
     ]) {
       add(prefix);
     }
@@ -178,6 +184,7 @@ class DownloadService {
   Future<String> downloadFromUrl({
     required String url,
     required String fileName,
+    String apiUrl = '',
     int expectedBytes = 0,
     void Function(int received, int total)? onProgress,
   }) async {
@@ -204,22 +211,17 @@ class DownloadService {
     }
     add(plain, url, const {}, 'direct');
     add(api, url, const {'Accept': 'application/vnd.github.raw'}, 'api');
+    if (apiUrl.isNotEmpty) {
+      add(api, apiUrl, const {'Accept': 'application/octet-stream'}, 'api-asset');
+    }
+
+    // 先并发测一下每条链路前 128KB 的速度，避免死守一个很慢的镜像。
+    final ranked = await _rankCandidates(candidates);
 
     Object? lastError;
-    for (final c in candidates) {
+    for (final c in ranked) {
       try {
-        await c.client.download(
-          c.url,
-          temp.path,
-          deleteOnError: true,
-          options: Options(
-            receiveTimeout: const Duration(minutes: 3),
-            sendTimeout: const Duration(seconds: 15),
-            headers: {...c.headers, 'Accept': 'application/octet-stream'},
-            followRedirects: true,
-          ),
-          onReceiveProgress: onProgress,
-        );
+        await _downloadOnce(c, temp, onProgress);
         final length = await temp.exists() ? await temp.length() : 0;
         if (length < 1024) throw DownloadException('下载内容异常');
         if (expectedBytes > 0 && length != expectedBytes) {
@@ -241,6 +243,84 @@ class DownloadService {
       }
     }
     throw DownloadException('下载失败：$lastError');
+  }
+
+  /// 并发探测前 128KB，按速度降序；没有任何链路出数据时保留原顺序。
+  Future<List<_DownloadCandidate>> _rankCandidates(List<_DownloadCandidate> candidates) async {
+    if (candidates.length < 2) return candidates;
+    final scored = await Future.wait(candidates.map((c) async => (c, await _probe(c))));
+    scored.sort((a, b) => b.$2.compareTo(a.$2));
+    final withData = scored.where((e) => e.$2 > 0).map((e) => e.$1).toList();
+    if (withData.isEmpty) return candidates;
+    final noData = scored.where((e) => e.$2 <= 0).map((e) => e.$1).toList();
+    return [...withData, ...noData];
+  }
+
+  Future<double> _probe(_DownloadCandidate c) async {
+    final token = CancelToken();
+    var bytes = 0;
+    final sw = Stopwatch()..start();
+    try {
+      final resp = await c.client.get<ResponseBody>(
+        c.url,
+        cancelToken: token,
+        options: Options(
+          responseType: ResponseType.stream,
+          receiveTimeout: const Duration(seconds: 6),
+          sendTimeout: const Duration(seconds: 6),
+          headers: {...c.headers, 'Range': 'bytes=0-262143', 'Accept': 'application/octet-stream'},
+          validateStatus: (code) => code == 200 || code == 206,
+          followRedirects: true,
+        ),
+      );
+      await for (final chunk in resp.data!.stream) {
+        bytes += chunk.length;
+        if (bytes >= 128 * 1024 || sw.elapsedMilliseconds > 5000) {
+          token.cancel('probe done');
+          break;
+        }
+      }
+    } catch (_) {
+      // 探测失败按 0 分处理
+    }
+    final seconds = (sw.elapsedMilliseconds / 1000).clamp(0.2, 30.0);
+    return bytes / seconds;
+  }
+
+  /// 单条链路完整下载；前 12 秒若拿不到 64KB 就判定为慢链路，换下一条。
+  Future<void> _downloadOnce(
+    _DownloadCandidate c,
+    File temp,
+    void Function(int received, int total)? onProgress,
+  ) async {
+    final cancel = CancelToken();
+    var received = 0;
+    final sw = Stopwatch()..start();
+    final watchdog = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (sw.elapsed > const Duration(seconds: 12) && received < 64 * 1024) {
+        cancel.cancel('slow');
+      }
+    });
+    try {
+      await c.client.download(
+        c.url,
+        temp.path,
+        deleteOnError: true,
+        cancelToken: cancel,
+        options: Options(
+          receiveTimeout: const Duration(minutes: 3),
+          sendTimeout: const Duration(seconds: 15),
+          headers: {...c.headers, 'Accept': 'application/octet-stream'},
+          followRedirects: true,
+        ),
+        onReceiveProgress: (r, total) {
+          received = r;
+          onProgress?.call(r, total);
+        },
+      );
+    } finally {
+      watchdog.cancel();
+    }
   }
 
   Future<DownloadBatchResult> downloadMany({

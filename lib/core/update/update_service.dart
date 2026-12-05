@@ -8,13 +8,16 @@ import '../store/db.dart';
 import '../store/meta_store.dart';
 
 class ReleaseAsset {
-  const ReleaseAsset({required this.name, required this.url, this.size = 0});
+  const ReleaseAsset({required this.name, required this.url, this.apiUrl = '', this.size = 0});
 
   final String name;
   final String url;
+
+  /// GitHub API asset 地址（带 token 时走 api.github.com，可命中加速节点）。
+  final String apiUrl;
   final int size;
 
-  Map<String, dynamic> toJson() => {'name': name, 'url': url, 'size': size};
+  Map<String, dynamic> toJson() => {'name': name, 'url': url, 'apiUrl': apiUrl, 'size': size};
 }
 
 class AppRelease {
@@ -73,7 +76,14 @@ class AppRelease {
         final name = (m['name'] as String?)?.trim() ?? '';
         final url = (m['browser_download_url'] as String?)?.trim() ?? '';
         if (name.isEmpty || url.isEmpty) continue;
-        assets.add(ReleaseAsset(name: name, url: url, size: (m['size'] as num?)?.toInt() ?? 0));
+        assets.add(
+          ReleaseAsset(
+            name: name,
+            url: url,
+            apiUrl: (m['url'] as String?)?.trim() ?? '',
+            size: (m['size'] as num?)?.toInt() ?? 0,
+          ),
+        );
       }
     }
     return AppRelease(

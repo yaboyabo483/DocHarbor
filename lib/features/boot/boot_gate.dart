@@ -367,6 +367,9 @@ class _BootGateState extends ConsumerState<BootGate> {
       children: [
         navigation,
         Overlay(
+          // initialEntries 只在 Overlay 首次创建时生效，按步骤换 key 强制重建，
+          // 否则从测速页切到 Token/解析页时还停在旧页面上。
+          key: ValueKey(_step),
           initialEntries: [
             OverlayEntry(builder: (_) => overlay),
           ],

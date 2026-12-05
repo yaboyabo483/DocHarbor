@@ -25,8 +25,8 @@ class ReaderPage extends ConsumerStatefulWidget {
 class _ReaderPageState extends ConsumerState<ReaderPage> {
   final ScrollController _scroll = ScrollController();
   final Map<String, GlobalKey> _anchorKeys = {};
+  final ValueNotifier<double> _progress = ValueNotifier<double>(0);
   Timer? _saveTimer;
-  double _progress = 0;
 
   @override
   void initState() {
@@ -39,6 +39,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
   void dispose() {
     _saveTimer?.cancel();
     _scroll.dispose();
+    _progress.dispose();
     super.dispose();
   }
 
@@ -46,8 +47,10 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
     if (!_scroll.hasClients) return;
     final max = _scroll.position.maxScrollExtent;
     final value = max <= 0 ? 1.0 : (_scroll.position.pixels / max).clamp(0.0, 1.0);
-    if ((value - _progress).abs() > 0.01) {
-      setState(() => _progress = value);
+    if ((value - _progress.value).abs() > 0.01) {
+      // 只更新进度条，不用 setState 重建整篇文档；滚动时重建正文会让
+      // MarkdownBody/图片重新布局，是"上翻一直跳"的来源之一。
+      _progress.value = value;
       final controller = ref.read(controllerProvider);
       _saveTimer?.cancel();
       _saveTimer = Timer(const Duration(milliseconds: 700), () => controller.saveScroll(value));
@@ -254,12 +257,15 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
       children: [
         SizedBox(
           height: 2,
-          child: LinearProgressIndicator(
-            // 加载/同步时给不确定进度的那条细线，不遮挡正文
-            value: controller.loadingDoc ? null : _progress,
-            minHeight: 2,
-            backgroundColor: Colors.transparent,
-            color: scheme.primary.withValues(alpha: 0.7),
+          child: ValueListenableBuilder<double>(
+            valueListenable: _progress,
+            builder: (context, progress, _) => LinearProgressIndicator(
+              // 加载/同步时给不确定进度的那条细线，不遮挡正文
+              value: controller.loadingDoc ? null : progress,
+              minHeight: 2,
+              backgroundColor: Colors.transparent,
+              color: scheme.primary.withValues(alpha: 0.7),
+            ),
           ),
         ),
         Expanded(

@@ -341,7 +341,7 @@ class FileView extends ConsumerWidget {
               onTapLink: (text, href) {
                 if (href != null) controller.openLinkFromFile(file, href);
               },
-              onImageTap: null,
+              onImageTap: (url) => _zoomImage(context, ref, url),
               selectable: !Platform.isAndroid,
             ),
           );
@@ -364,6 +364,28 @@ class FileView extends ConsumerWidget {
         if (absolute == null) return m.group(0)!;
         return '![${m.group(1)}]($absolute${m.group(3) ?? ''})';
       },
+    );
+  }
+
+  Future<void> _zoomImage(BuildContext context, WidgetRef ref, String url) async {
+    final data = await ref.read(mediaCacheProvider).bytes(url);
+    if (!context.mounted || data == null) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        insetPadding: const EdgeInsets.all(20),
+        backgroundColor: Colors.transparent,
+        child: GestureDetector(
+          onTap: () => Navigator.of(ctx).pop(),
+          child: InteractiveViewer(
+            maxScale: 5,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(16),
+              child: Image.memory(data, fit: BoxFit.contain),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

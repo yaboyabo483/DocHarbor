@@ -6,7 +6,7 @@
 
 **把 GitHub 上的资料库，读成一本书。**
 
-一个可移植的 GitHub 资料库阅读器 · Windows / Android 单代码库
+一个可移植的 GitHub 国内加速阅读器 · Windows / Android 单代码库
 
 [![Flutter](https://img.shields.io/badge/Flutter-3.50-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
 [![Platform](https://img.shields.io/badge/Windows%20%7C%20Android-x64%20%2F%20arm64-2B3A8F)](#安装)

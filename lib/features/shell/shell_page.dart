@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -29,6 +31,7 @@ class ShellPage extends ConsumerStatefulWidget {
 class _ShellPageState extends ConsumerState<ShellPage> {
   late int _tab = widget.initialTab;
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  bool _autoOpenedHome = false;
 
   @override
   void initState() {
@@ -70,10 +73,31 @@ class _ShellPageState extends ConsumerState<ShellPage> {
     if (_tab != 0) setState(() => _tab = 0);
   }
 
+  /// 首启/冷启动解析完成后，如果还没有任何阅读目标，主动打开首页或第一篇。
+  /// 不依赖 boot 里的 _openFirstDoc：缓存恢复、限流重试等路径可能漏掉它。
+  void _ensureHomeOpened() {
+    if (_autoOpenedHome || !mounted) return;
+    final c = ref.read(controllerProvider);
+    if (!c.hasTree || c.currentDocId != null || c.currentFile != null || c.currentFolderPath != null) return;
+    final target = c.docs.containsKey('')
+        ? ''
+        : (c.nav.dfsOrder.isNotEmpty ? c.nav.dfsOrder.first : (c.docs.isEmpty ? null : c.docs.keys.first));
+    _autoOpenedHome = true;
+    if (target != null) {
+      unawaited(c.openDoc(target));
+    } else if (c.docs.isEmpty) {
+      c.openFolder('');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = ref.watch(controllerProvider);
     final wide = MediaQuery.sizeOf(context).width >= 1000;
+
+    if (controller.hasTree && controller.currentDocId == null && controller.currentFile == null && controller.currentFolderPath == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _ensureHomeOpened());
+    }
 
     // 仓库被清空/首启未配置：一律回到欢迎页，避免拿空目标发请求
     if (ref.watch(configStoreProvider).value.repo.url.trim().isEmpty) {

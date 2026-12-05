@@ -95,6 +95,10 @@ class _ShellPageState extends ConsumerState<ShellPage> {
             : _WideTabBody(
                 tab: _tab,
                 onOpenDoc: _openDoc,
+                onOpenSearchDoc: (id) {
+                  setState(() => _tab = 0);
+                  _openDoc(id);
+                },
                 onBack: () {
                   setState(() => _tab = 0);
                   context.go('/');
@@ -161,11 +165,17 @@ class _ShellPageState extends ConsumerState<ShellPage> {
 }
 
 class _WideTabBody extends StatelessWidget {
-  const _WideTabBody({required this.tab, required this.onBack, required this.onOpenDoc});
+  const _WideTabBody({
+    required this.tab,
+    required this.onBack,
+    required this.onOpenDoc,
+    required this.onOpenSearchDoc,
+  });
 
   final int tab;
   final VoidCallback onBack;
   final void Function(String id, {String? anchor}) onOpenDoc;
+  final void Function(String id) onOpenSearchDoc;
 
   static const List<String> _titles = ['阅读', '目录', '搜索', '离线快照', '设置'];
 
@@ -176,7 +186,7 @@ class _WideTabBody extends StatelessWidget {
 
     final page = switch (tab) {
       1 => TreePanel(onOpenDoc: onOpenDoc),
-      2 => const SearchPage(),
+      2 => SearchPage(onOpenDoc: onOpenSearchDoc),
       3 => const SnapshotPage(),
       4 => const SettingsPage(),
       _ => const SizedBox.shrink(),
@@ -244,9 +254,11 @@ class _NarrowBody extends StatelessWidget {
           onTab(0);
           onOpenDoc(id, anchor: anchor);
         }, onActivateReader: () => onTab(0)),
-        const SearchPage(),
-        const SnapshotPage(),
-        const SettingsPage(),
+        SearchPage(onOpenDoc: (id) {
+          onTab(0);
+          onOpenDoc(id);
+        }),
+        const SnapshotPage(),        const SettingsPage(),
       ],
     );
   }

@@ -7,7 +7,10 @@ import '../../core/store/doc_store.dart';
 import '../common/widgets.dart';
 
 class SearchPage extends ConsumerStatefulWidget {
-  const SearchPage({super.key});
+  const SearchPage({super.key, this.onOpenDoc});
+
+  /// 由 ShellPage 注入：切回阅读标签并打开文档。
+  final void Function(String id)? onOpenDoc;
 
   @override
   ConsumerState<SearchPage> createState() => _SearchPageState();
@@ -117,7 +120,14 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                               overflow: TextOverflow.ellipsis,
                               style: Theme.of(context).textTheme.labelSmall?.copyWith(color: scheme.outline),
                             ),
-                            onTap: () => context.go('/doc?id=${Uri.encodeQueryComponent(hit.docId)}'),
+                            onTap: () {
+                              final open = widget.onOpenDoc;
+                              if (open != null) {
+                                open(hit.docId);
+                              } else {
+                                context.go('/doc?id=${Uri.encodeQueryComponent(hit.docId)}');
+                              }
+                            },
                           );
                         },
                       ),

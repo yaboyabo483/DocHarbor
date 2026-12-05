@@ -27,6 +27,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
   final Map<String, GlobalKey> _anchorKeys = {};
   final ValueNotifier<double> _progress = ValueNotifier<double>(0);
   Timer? _saveTimer;
+  String? _lastDocId;
 
   @override
   void initState() {
@@ -211,6 +212,17 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
   Widget build(BuildContext context) {
     final controller = ref.watch(controllerProvider);
     final scheme = Theme.of(context).colorScheme;
+
+    // 打开另一篇文章时把阅读位置归零，否则会沿用上一篇的滚动偏移。
+    if (controller.currentDocId != _lastDocId) {
+      _lastDocId = controller.currentDocId;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _progress.value = 0;
+        if (_scroll.hasClients) _scroll.jumpTo(0);
+        _handleAnchor();
+      });
+    }
 
     if (controller.currentFile != null) return const FileView();
     if (controller.currentFolderPath != null) return FolderView(path: controller.currentFolderPath!);

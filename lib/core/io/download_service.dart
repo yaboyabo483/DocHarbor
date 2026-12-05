@@ -92,15 +92,24 @@ class DownloadService {
     final safe = _safeName(entry.name);
     final temp = File(p.join(tempDir.path, '${DateTime.now().microsecondsSinceEpoch}_$safe'));
 
-    final candidates = <({Dio client, String url, Map<String, String> headers})>[
-      (client: plain, url: Urls.raw(repo, ref, entry.path), headers: const {}),
-      (client: plain, url: Urls.jsDelivr(repo, ref, entry.path), headers: const {}),
-      (
-        client: api,
-        url: Urls.apiRaw(repo, ref, entry.path),
-        headers: const {'Accept': 'application/vnd.github.raw'},
-      ),
-    ];
+    final rawUrl = Urls.raw(repo, ref, entry.path);
+    final large = entry.size > 3 * 1024 * 1024;
+    final candidates = <({Dio client, String url, Map<String, String> headers, String label})>[];
+    final seen = <String>{};
+    void add(Dio client, String url, Map<String, String> headers, String label) {
+      if (!seen.add(url)) return;
+      candidates.add((client: client, url: url, headers: headers, label: label));
+    }
+
+    // >3MB 的文件直连 raw 经常几十 KB/s，优先走镜像站。
+    if (large) {
+      for (final prefix in _mirrorPrefixes()) {
+        add(plain, '$prefix$rawUrl', const {}, 'mirror');
+      }
+    }
+    add(plain, rawUrl, const {}, 'raw');
+    add(plain, Urls.jsDelivr(repo, ref, entry.path), const {}, 'jsdelivr');
+    add(api, Urls.apiRaw(repo, ref, entry.path), const {'Accept': 'application/vnd.github.raw'}, 'api');
 
     Object? lastError;
     for (final c in candidates) {
@@ -124,18 +133,42 @@ class DownloadService {
         try {
           await temp.delete();
         } catch (_) {}
-        Log.i('download', '已保存 ${entry.path} → $saved');
+        Log.i('download', '已保存 ${entry.path}（${c.label}）→ $saved');
         return saved;
       } catch (e) {
         lastError = e;
         if (e is DownloadPermissionRequired) rethrow;
-        Log.w('download', '下载失败（${c.url}）：$e');
+        Log.w('download', '下载失败（${c.label} ${c.url}）：$e');
         try {
           if (await temp.exists()) await temp.delete();
         } catch (_) {}
       }
     }
     throw DownloadException('下载失败：$lastError');
+  }
+
+  /// ghproxy 类镜像前缀：设置里启用的模板优先，再补几个常用公共镜像。
+  List<String> _mirrorPrefixes() {
+    final out = <String>[];
+    void add(String prefix) {
+      var p = prefix.trim();
+      if (p.isEmpty) return;
+      if (!p.endsWith('/')) p = '$p/';
+      if (!out.contains(p)) out.add(p);
+    }
+
+    for (final m in config.value.accel.mirrors.where((m) => m.enabled && m.tpl.isNotEmpty)) {
+      final idx = m.tpl.indexOf('https://github.com');
+      if (idx > 0) add(m.tpl.substring(0, idx));
+    }
+    for (final prefix in const [
+      'https://ghproxy.net/',
+      'https://ghfast.top/',
+      'https://gh-proxy.com/',
+    ]) {
+      add(prefix);
+    }
+    return out;
   }
 
   /// 直接下载一个公网 URL（GitHub Release 资产），仍然走同一套保存/权限逻辑。
@@ -165,19 +198,7 @@ class DownloadService {
 
     final canMirror = url.startsWith('https://github.com/');
     if (canMirror) {
-      // 复用设置里的 ghproxy 类镜像模板：https://ghproxy.net/https://github.com/...
-      for (final m in config.value.accel.mirrors.where((m) => m.enabled && m.tpl.isNotEmpty)) {
-        final idx = m.tpl.indexOf('https://github.com');
-        if (idx <= 0) continue;
-        var prefix = m.tpl.substring(0, idx);
-        if (!prefix.endsWith('/')) prefix = '$prefix/';
-        add(plain, '$prefix$url', const {}, 'mirror:${m.label}');
-      }
-      for (final prefix in const [
-        'https://ghproxy.net/',
-        'https://ghfast.top/',
-        'https://gh-proxy.com/',
-      ]) {
+      for (final prefix in _mirrorPrefixes()) {
         add(plain, '$prefix$url', const {}, 'mirror');
       }
     }

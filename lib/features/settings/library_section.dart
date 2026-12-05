@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
 import '../../core/store/library_store.dart';
+import '../../domain/models/snapshot_scope.dart';
 import '../common/widgets.dart';
 
 /// 离线资料库管理：本机已缓存哪些仓库、切换、导出 zip、删除。
@@ -75,6 +78,18 @@ class _LibrarySectionState extends ConsumerState<LibrarySection> {
     }
   }
 
+  void _offlineAll() {
+    final controller = ref.read(controllerProvider);
+    if (!controller.hasTree || controller.syncing) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('已开始后台离线下载，可离开设置页')),
+    );
+    unawaited(() async {
+      await controller.saveSnapshot(SnapshotScope.repo);
+      await controller.refreshLibraries();
+    }());
+  }
+
   Future<void> _export(LibraryInfo lib) async {
     setState(() => _busyId = lib.id);
     try {
@@ -137,6 +152,29 @@ class _LibrarySectionState extends ConsumerState<LibrarySection> {
           title: const Text('自动离线库'),
           subtitle: const Text('打开资料库后在后台把整库正文与图片存到本地，断网也能整本读'),
         ),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.download_for_offline_rounded),
+          title: const Text('一键离线当前仓库'),
+          subtitle: Text(
+            controller.syncing
+                ? (controller.syncProgress == null
+                    ? '正在后台下载…'
+                    : '${controller.syncProgress!.done}/${controller.syncProgress!.total} · ${controller.syncProgress!.label}')
+                : '后台全量下载当前仓库的正文与图片，可离开设置页',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          trailing: FilledButton.tonal(
+            onPressed: controller.syncing || !controller.hasTree ? null : _offlineAll,
+            child: Text(controller.syncing ? '下载中' : '开始'),
+          ),
+        ),
+        if (controller.syncing && controller.syncProgress != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: LinearProgressIndicator(value: controller.syncProgress!.ratio, minHeight: 4),
+          ),
         if (libs.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 10),

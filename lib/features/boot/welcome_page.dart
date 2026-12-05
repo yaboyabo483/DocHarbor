@@ -68,8 +68,10 @@ class FirstRunWelcomePage extends ConsumerWidget {
                     Row(
                       children: [
                         IconButton(
-                          tooltip: '上一步',
-                          onPressed: onBack,
+                          // 加载/收尾阶段禁用返回，避免解析还在跑时切走又把
+                          // Navigator/Overlay 拆掉，Windows 和手机上都会白屏。
+                          tooltip: failed ? '上一步' : null,
+                          onPressed: failed ? onBack : null,
                           icon: const Icon(Icons.arrow_back_rounded),
                         ),
                         const SizedBox(width: 4),

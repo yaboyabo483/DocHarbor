@@ -41,6 +41,7 @@ class _BootGateState extends ConsumerState<BootGate> {
   bool _journeyRunning = false;
   bool _journeyDone = false;
   String _lastUrl = '';
+  int _parseRun = 0;
 
   static const String _speedDoneKey = 'speed_first_run_done';
   static const String _tokenDoneKey = 'token_first_run_done';
@@ -199,6 +200,7 @@ class _BootGateState extends ConsumerState<BootGate> {
 
   Future<void> _startParse() async {
     final services = ref.read(servicesProvider);
+    final run = ++_parseRun;
     _journeyRunning = true;
     _setStep(_GateStep.welcome);
 
@@ -207,7 +209,7 @@ class _BootGateState extends ConsumerState<BootGate> {
     } catch (e, st) {
       Log.e('boot', '首启加载目录异常', e, st);
     }
-    if (!mounted) {
+    if (!mounted || run != _parseRun) {
       _journeyRunning = false;
       return;
     }
@@ -219,8 +221,11 @@ class _BootGateState extends ConsumerState<BootGate> {
       // 让用户看到"目录已就绪"再走
       await Future<void>.delayed(const Duration(milliseconds: 600));
     }
+    if (!mounted || run != _parseRun) {
+      _journeyRunning = false;
+      return;
+    }
     _journeyRunning = false;
-    if (!mounted) return;
     if (services.controller.hasTree && _step == _GateStep.welcome) {
       _setStep(_GateStep.done);
     }
@@ -228,24 +233,28 @@ class _BootGateState extends ConsumerState<BootGate> {
 
   Future<void> _retryBoot() async {
     final services = ref.read(servicesProvider);
+    final run = ++_parseRun;
     try {
       await services.controller.boot();
     } catch (e, st) {
       Log.e('boot', '重试加载目录失败', e, st);
     }
-    if (!mounted) return;
+    if (!mounted || run != _parseRun) return;
     if (services.controller.hasTree) {
       try {
         await services.store.setMeta(_parseDoneKey, '1');
       } catch (_) {}
       await Future<void>.delayed(const Duration(milliseconds: 350));
-      if (mounted && _step == _GateStep.welcome) _setStep(_GateStep.done);
+      if (mounted && run == _parseRun && _step == _GateStep.welcome) {
+        _setStep(_GateStep.done);
+      }
     }
   }
 
   /// 解析太慢时先放行到书架：boot 仍在后台跑，成功后会自己刷新首页。
   void _skipParse() {
     if (!mounted) return;
+    _parseRun++;
     _setStep(_GateStep.done);
   }
 
@@ -254,6 +263,7 @@ class _BootGateState extends ConsumerState<BootGate> {
   /// 回到仓库输入：清空地址后 ShellPage 会渲染欢迎页。
   void _backToRepo() {
     final services = ref.read(servicesProvider);
+    _parseRun++;
     _journeyRunning = false;
     _journeyDone = false;
     _setStep(_GateStep.done);
@@ -272,6 +282,7 @@ class _BootGateState extends ConsumerState<BootGate> {
 
   void _backFromParse() {
     if (!mounted) return;
+    _parseRun++;
     _journeyRunning = true;
     _setStep(_GateStep.token);
   }
@@ -347,9 +358,20 @@ class _BootGateState extends ConsumerState<BootGate> {
     // 关键：首启步骤用 Stack 盖在 Navigator 上，不能把 Navigator 从树里换掉。
     // 之前 _step 切换时整棵 Navigator/GoRouter 被卸载再挂回，Windows 上会
     // 出现"解析成功但首页白屏"——路由状态已经丢了。
+    //
+    // 覆盖层自己再包一个 Overlay：Tooltip 等 OverlayPortal 需要祖先 Overlay，
+    // 而 Stack 里的页面与 Navigator 的 Overlay 是兄弟不是祖先，鼠标碰到
+    // 返回箭头时 Tooltip 会抛 "No Overlay widget found" 并白屏。
     return Stack(
       fit: StackFit.expand,
-      children: [navigation, overlay],
+      children: [
+        navigation,
+        Overlay(
+          initialEntries: [
+            OverlayEntry(builder: (_) => overlay),
+          ],
+        ),
+      ],
     );
   }
 }

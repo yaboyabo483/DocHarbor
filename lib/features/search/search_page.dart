@@ -10,7 +10,7 @@ class SearchPage extends ConsumerStatefulWidget {
   const SearchPage({super.key, this.onOpenDoc});
 
   /// 由 ShellPage 注入：切回阅读标签并打开文档。
-  final void Function(String id)? onOpenDoc;
+  final void Function(String id, {String? searchText})? onOpenDoc;
 
   @override
   ConsumerState<SearchPage> createState() => _SearchPageState();
@@ -127,9 +127,12 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                             onTap: () {
                               final open = widget.onOpenDoc;
                               if (open != null) {
-                                open(hit.docId);
+                                open(hit.docId, searchText: memory.query);
                               } else {
-                                context.go('/doc?id=${Uri.encodeQueryComponent(hit.docId)}');
+                                context.go(
+                                  '/doc?id=${Uri.encodeQueryComponent(hit.docId)}'
+                                  '${memory.query.trim().isEmpty ? '' : '&q=${Uri.encodeQueryComponent(memory.query)}'}',
+                                );
                               }
                             },
                           );

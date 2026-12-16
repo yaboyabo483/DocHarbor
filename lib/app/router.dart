@@ -22,6 +22,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           initialTab: 0,
           docId: state.uri.queryParameters['id'],
           anchor: state.uri.queryParameters['a'],
+          searchText: state.uri.queryParameters['q'],
         ),
       ),
       GoRoute(

@@ -28,7 +28,7 @@ class TreesApi {
       },
     );
     final resp = await _dio.get<Map<String, dynamic>>(
-      '/repos/${repo.owner}/${repo.repo}/git/trees/$ref',
+      '/repos/${repo.owner}/${repo.repo}/git/trees/${Uri.encodeComponent(ref)}',
       queryParameters: const {'recursive': 1},
       options: options,
     );

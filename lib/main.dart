@@ -17,6 +17,7 @@ import 'core/config/config_store.dart';
 import 'core/io/logging.dart';
 import 'core/io/download_service.dart';
 import 'core/io/media_cache.dart';
+import 'core/io/offline_archive.dart';
 import 'core/io/portable_paths.dart';
 import 'core/net/dio_factory.dart';
 import 'core/net/urls.dart';
@@ -173,6 +174,7 @@ Future<void> _boot() async {
   );
 
   final update = UpdateService(dio: githubDio, store: store);
+  final archive = OfflineArchive(paths: paths, download: download);
 
   final controller = RepoController(
     configStore: configStore,
@@ -183,6 +185,7 @@ Future<void> _boot() async {
     prefetch: prefetch,
     media: media,
     paths: paths,
+    archive: archive,
   );
 
   connectivity.onChanged.listen((online) {
@@ -204,6 +207,7 @@ Future<void> _boot() async {
     chain: chain,
     media: media,
     download: download,
+    archive: archive,
     prefetch: prefetch,
     connectivity: connectivity,
     controller: controller,

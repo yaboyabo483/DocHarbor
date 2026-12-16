@@ -46,7 +46,7 @@ class AppPaths {
       root = Directory(p.join(base.path, 'docharbor'));
     }
     await root.create(recursive: true);
-    for (final sub in ['cache', 'attachments', 'logs']) {
+    for (final sub in ['cache', 'attachments', 'logs', 'offline']) {
       await Directory(p.join(root.path, sub)).create(recursive: true);
     }
     return _instance = AppPaths._(root, usePortable && Platform.isWindows);
@@ -58,6 +58,7 @@ class AppPaths {
   Directory get cacheDir => Directory(p.join(root.path, 'cache'));
   Directory get attachmentsDir => Directory(p.join(root.path, 'attachments'));
   Directory get logsDir => Directory(p.join(root.path, 'logs'));
+  Directory get offlineDir => Directory(p.join(root.path, 'offline'));
 
   File get configFile => File(p.join(root.path, 'config.json'));
   File get dbFile => File(p.join(root.path, 'docharbor.sqlite'));

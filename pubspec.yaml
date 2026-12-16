@@ -4,7 +4,7 @@ publish_to: none
 homepage: https://github.com/yaboyabo483/DocHarbor
 repository: https://github.com/yaboyabo483/DocHarbor
 issue_tracker: https://github.com/yaboyabo483/DocHarbor/issues
-version: 1.0.20+21
+version: 1.0.21+22
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
@@ -22,6 +22,7 @@ dependencies:
   go_router: ^14.6.0
   # 网络
   dio: ^5.7.0
+  url_launcher: ^6.3.2
   connectivity_plus: ^6.0.5
   crypto: ^3.0.6
   # 导出离线库为 zip

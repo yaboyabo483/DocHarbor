@@ -209,6 +209,51 @@ class DownloadService {
     return out;
   }
 
+  /// 下载到应用内部文件（离线仓库压缩包），不走公共下载目录、不申请存储权限。
+  Future<int> downloadToFile({
+    required String url,
+    required File destination,
+    String apiUrl = '',
+    void Function(int received, int total)? onProgress,
+    void Function(String status)? onStatus,
+  }) async {
+    final candidates = <_DownloadCandidate>[];
+    final seen = <String>{};
+    void add(Dio client, String target, Map<String, String> headers, String label) {
+      if (target.isEmpty || !seen.add(target)) return;
+      candidates.add((client: client, url: target, headers: headers, label: label));
+    }
+
+    if (url.startsWith('https://github.com/')) {
+      for (final prefix in _mirrorPrefixes(publicFirst: true)) {
+        add(plain, '$prefix$url', const {}, 'mirror');
+      }
+    }
+    add(plain, url, const {}, 'direct');
+    if (apiUrl.isNotEmpty) {
+      add(api, apiUrl, const {'Accept': 'application/octet-stream'}, 'api');
+    }
+
+    final ranked = await _rankCandidates(candidates, onStatus: onStatus);
+    Object? lastError;
+    for (final c in ranked) {
+      try {
+        onStatus?.call('正在下载（${c.label}）…');
+        await _downloadOnce(c, destination, onProgress, receiveTimeout: const Duration(minutes: 10));
+        final length = await destination.exists() ? await destination.length() : 0;
+        if (length < 22) throw DownloadException('下载内容异常');
+        return length;
+      } catch (e) {
+        lastError = e;
+        Log.w('archive', '压缩包下载失败（${c.label}）：$e');
+        try {
+          if (await destination.exists()) await destination.delete();
+        } catch (_) {}
+      }
+    }
+    throw DownloadException('压缩包下载失败：$lastError');
+  }
+
   /// 直接下载一个公网 URL（GitHub Release 资产），仍然走同一套保存/权限逻辑。
   ///
   /// 更新包优先走加速镜像（设置里启用的 ghproxy 类模板会自动提取前缀），

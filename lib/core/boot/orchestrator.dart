@@ -15,6 +15,7 @@ import '../config/config_store.dart';
 import '../io/library_export.dart';
 import '../io/logging.dart';
 import '../io/media_cache.dart';
+import '../io/offline_archive.dart';
 import '../io/portable_paths.dart';
 import '../net/urls.dart';
 import '../parse/doc_discovery.dart';
@@ -63,11 +64,19 @@ class RepoController extends ChangeNotifier {
     required this.prefetch,
     required this.media,
     required this.paths,
+    required this.archive,
   })  : indexStore = IndexStore(store),
         docStore = DocStore(store),
         syncStore = SyncStore(store),
         speedStore = SpeedStore(store),
-        libraryStore = LibraryStore(store);
+        libraryStore = LibraryStore(store) {
+    configStore.addListener(_onConfigChanged);
+  }
+
+  void _onConfigChanged() {
+    chain.config = config;
+    media.persistToDisk = config.snapshot.auto;
+  }
 
   final ConfigStore configStore;
   final Store store;
@@ -77,6 +86,7 @@ class RepoController extends ChangeNotifier {
   final PrefetchQueue prefetch;
   final MediaCache media;
   final AppPaths paths;
+  final OfflineArchive archive;
 
   final IndexStore indexStore;
   final DocStore docStore;
@@ -132,6 +142,8 @@ class RepoController extends ChangeNotifier {
   List<OutlineItem> outline = const [];
   Quality quality = Quality.ok;
   String? pendingAnchor;
+  String? pendingSearchText;
+  int searchJumpSerial = 0;
   double readProgress = 0;
   int cachedDocCount = 0;
 
@@ -204,6 +216,8 @@ class RepoController extends ChangeNotifier {
   Future<void> _bootOnce() async {
     if (_booting) return;
     _booting = true;
+    chain.config = config;
+    media.persistToDisk = config.snapshot.auto;
     _sinceLaunch.start();
     ref = config.repo.branch.trim();
     final parsed = RepoRef.tryParse(config.repo.url);
@@ -225,7 +239,7 @@ class RepoController extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final cached = await indexStore.loadTree(repoId);
+      final cached = await indexStore.loadTree(repoId, ref: ref.isEmpty ? null : ref);
       if (cached != null) {
         await _applyTree(cached, fromCache: true);
         firstPaintMs = _sinceLaunch.elapsedMilliseconds;
@@ -414,6 +428,12 @@ class RepoController extends ChangeNotifier {
   }
 
   /// 相对图片 → raw 绝对 URL（供渲染前改写 markdown）。
+  String? imageUrlForPath(String path) {
+    final local = archive.fileFor(repoId, ref, path);
+    if (local != null) return Uri.file(local.path).toString();
+    return Urls.raw(repoRef, ref, path);
+  }
+
   String? imageUrl(String href) {
     final r = resolver;
     final id = currentDocId;
@@ -423,7 +443,7 @@ class RepoController extends ChangeNotifier {
     final resolved = r.resolve(node.path, href, fromDocId: id);
     final path = resolved.path;
     if (path == null) return null;
-    return Urls.raw(repoRef, ref, path);
+    return imageUrlForPath(path);
   }
 
   /// 非 README 的 markdown 文件里也有相对图片，从它自己的路径解析。
@@ -433,7 +453,7 @@ class RepoController extends ChangeNotifier {
     final resolved = r.resolve(fromPath, href);
     final path = resolved.path;
     if (path == null) return null;
-    return Urls.raw(repoRef, ref, path);
+    return imageUrlForPath(path);
   }
 
   /// 文件视图里的内部链接：文档 / 目录 / 另一个文件都能继续点。
@@ -503,6 +523,7 @@ class RepoController extends ChangeNotifier {
   void openFolder(String path) {
     currentFolderPath = path;
     currentDocId = null;
+    pendingSearchText = null;
     currentMarkdown = null;
     blocks = const [];
     outline = const [];
@@ -522,6 +543,7 @@ class RepoController extends ChangeNotifier {
     currentFileKind = kind;
     currentFolderPath = null;
     currentDocId = null;
+    pendingSearchText = null;
     currentMarkdown = null;
     blocks = const [];
     outline = const [];
@@ -539,11 +561,20 @@ class RepoController extends ChangeNotifier {
     }
 
     try {
+      final local = archive.fileFor(repoId, ref, entry.path);
       if (kind == FileKind.image) {
-        final bytes = await media.bytes(Urls.raw(repoRef, ref, entry.path));
+        if (local != null) {
+          fileBytes = await local.readAsBytes();
+        } else {
+          final bytes = await media.bytes(Urls.raw(repoRef, ref, entry.path));
+          fileBytes = bytes;
+        }
         if (currentFile?.path != entry.path) return;
-        fileBytes = bytes;
-        if (bytes == null) fileError = '图片加载失败';
+        if (fileBytes == null) fileError = '图片加载失败';
+      } else if (local != null) {
+        if (currentFile?.path != entry.path) return;
+        fileText = await local.readAsString();
+        if (kind == FileKind.markdown) fileBlocks = BlockSplitter.split(fileText!);
       } else {
         if (offline) {
           if (currentFile?.path != entry.path) return;
@@ -570,7 +601,7 @@ class RepoController extends ChangeNotifier {
   }
 
   // ---- 阅读 ----
-  Future<void> openDoc(String id, {String? anchor, bool preferNetwork = true}) async {
+  Future<void> openDoc(String id, {String? anchor, bool preferNetwork = true, String? searchText}) async {
     final node = docs[id];
     if (node == null) return;
     currentFolderPath = null;
@@ -582,9 +613,26 @@ class RepoController extends ChangeNotifier {
     loadingFile = false;
     currentDocId = id;
     pendingAnchor = anchor;
+    pendingSearchText = searchText;
+    if (searchText != null && searchText.trim().isNotEmpty) searchJumpSerial++;
     loadingDoc = true;
     readProgress = 0;
     notifyListeners();
+
+    // 整包离线优先：正文直接读解压后的本地文件。
+    final local = archive.fileFor(repoId, ref, node.path);
+    if (local != null) {
+      try {
+        final text = await local.readAsString();
+        _setDoc(text, source: '离线包');
+        docFromCache = true;
+        loadingDoc = false;
+        notifyListeners();
+        return;
+      } catch (e) {
+        Log.w('archive', '读离线正文失败，回退缓存/网络：$e');
+      }
+    }
 
     final cached = await docStore.body(repoId, id);
     if (cached != null) {
@@ -606,15 +654,18 @@ class RepoController extends ChangeNotifier {
       if (latest != null) {
         docFromCache = false;
         if (cached == null || cached.markdown != latest.markdown) {
-          await docStore.putBody(
-            repoId: repoId,
-            docId: id,
-            markdown: latest.markdown,
-            sha: node.sha,
-            title: titleFromMarkdown(latest.markdown) ?? node.title,
-          );
+          // 自动离线关闭时，阅读只放内存，不把页面写进本地数据库。
+          if (config.snapshot.auto) {
+            await docStore.putBody(
+              repoId: repoId,
+              docId: id,
+              markdown: latest.markdown,
+              sha: node.sha,
+              title: titleFromMarkdown(latest.markdown) ?? node.title,
+            );
+          }
           _setDoc(latest.markdown, source: latest.source);
-          await _refreshGraphAfterBody();
+          if (config.snapshot.auto) await _refreshGraphAfterBody();
         }
       }
     }
@@ -656,7 +707,8 @@ class RepoController extends ChangeNotifier {
   }
 
   Future<void> _prefetchAround(String id) async {
-    if (!config.prefetch.enabled) return;
+    // 页面默认不落盘：只有开启自动离线时才预取相邻正文和图片。
+    if (!config.prefetch.enabled || !config.snapshot.auto) return;
     final targets = <String>{
       if (nav.nextOf(id) != null) nav.nextOf(id)!,
       if (nav.prevOf(id) != null) nav.prevOf(id)!,
@@ -827,6 +879,9 @@ class RepoController extends ChangeNotifier {
     final tree = treeSnapshot;
     final id = currentDocId;
     if (tree == null) return null;
+    if (scope == SnapshotScope.repo) {
+      return _saveRepoArchive();
+    }
 
     final targets = <String>{};
     switch (scope) {
@@ -870,10 +925,56 @@ class RepoController extends ChangeNotifier {
     }
   }
 
+  /// 整库离线：直接下载 GitHub archive zip（走镜像）并解压，图片/附件一并带上。
+  Future<SyncReport> _saveRepoArchive() async {
+    if (repoId.isEmpty || ref.isEmpty) {
+      return const SyncReport(failed: 1);
+    }
+    syncing = true;
+    syncProgress = const SyncProgress(done: 0, total: 0, bytes: 0, label: '准备下载离线仓库…');
+    notifyListeners();
+    try {
+      final result = await archive.ensure(
+        repo: repoRef,
+        repoId: repoId,
+        ref: ref,
+        onProgress: (received, total) {
+          syncProgress = SyncProgress(done: 0, total: 0, bytes: received, label: '下载离线仓库…');
+          notifyListeners();
+        },
+        onStatus: (text) {
+          syncProgress = SyncProgress(
+            done: 0,
+            total: 0,
+            bytes: syncProgress?.bytes ?? 0,
+            label: text,
+          );
+          notifyListeners();
+        },
+      );
+      Log.i('archive', '离线仓库就绪：${result.files} 个文件，${result.cached ? '已存在' : '${result.bytes} 字节'}');
+      return SyncReport(updated: docs.length, failed: 0, bytes: result.bytes);
+    } catch (e, st) {
+      Log.e('archive', '整库离线失败', e, st);
+      return SyncReport(failed: 1);
+    } finally {
+      syncing = false;
+      syncProgress = null;
+      notifyListeners();
+    }
+  }
+
   SnapshotEstimate estimate(SnapshotScope scope) {
     final tree = treeSnapshot;
     final id = currentDocId;
     if (tree == null) return const SnapshotEstimate(docs: 0, images: 0, bytes: 0);
+    if (scope == SnapshotScope.repo) {
+      return SnapshotEstimate(
+        docs: docs.length,
+        images: tree.entries.where((e) => e.isImage).length,
+        bytes: tree.entries.fold<int>(0, (sum, e) => sum + e.size),
+      );
+    }
     final dir = id == null ? '' : (docs[id]?.dir ?? '');
     var docCount = 0;
     var bytes = 0;
@@ -933,11 +1034,14 @@ class RepoController extends ChangeNotifier {
   Future<void> reloadWithConfig() async {
     final next = config;
     final nextRepo = RepoRef.tryParse(next.repo.url);
+    chain.config = next;
+    media.persistToDisk = next.snapshot.auto;
 
     if (nextRepo == null || !nextRepo.isConfigured) {
       // 用户清空了仓库：回到欢迎页，而不是继续拿旧仓库发请求
       repoRef = RepoRef.none;
       repoId = '';
+      _autoSnapFor = '';
       docs = {};
       treeSnapshot = null;
       nav = NavGraph.empty;
@@ -955,9 +1059,10 @@ class RepoController extends ChangeNotifier {
       return;
     }
 
-    if (nextRepo.fullName != repoId || next.repo.branch != ref) {
+    if (nextRepo.fullName != repoId || next.repo.branch.trim() != ref) {
       repoId = nextRepo.fullName;
       repoRef = nextRepo;
+      _autoSnapFor = '';
       chain.useRepo(nextRepo);
       docs = {};
       treeSnapshot = null;
@@ -971,9 +1076,23 @@ class RepoController extends ChangeNotifier {
       fileBytes = null;
       fileError = null;
       currentMarkdown = null;
-      ref = next.repo.branch;
+      ref = next.repo.branch.trim();
+    }
+    // 旧 boot 还在跑时直接调用 boot() 会共享同一个 Future，分支/仓库切换
+    // 看起来就像没生效；先等它收尾，再按新配置重新拉一次。
+    final running = _bootInFlight;
+    if (running != null) {
+      try {
+        await running;
+      } catch (_) {}
     }
     await boot();
+  }
+
+  Future<List<String>> branches() async {
+    final target = RepoRef.tryParse(config.repo.url) ?? repoRef;
+    if (!target.isConfigured) return const [];
+    return chain.repoApi.branches(target);
   }
 
   // ---- 离线资料库（切换不删数据） ----

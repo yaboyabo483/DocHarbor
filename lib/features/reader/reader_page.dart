@@ -28,6 +28,14 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
   final ValueNotifier<double> _progress = ValueNotifier<double>(0);
   Timer? _saveTimer;
   String? _lastDocId;
+  final Map<int, GlobalKey> _blockKeys = {};
+  GlobalKey? _targetKey;
+  int? _targetIndex;
+  String? _pendingSearchApplied;
+  bool _findOpen = false;
+  final TextEditingController _findController = TextEditingController();
+  List<int> _findMatches = const [];
+  int _findCursor = 0;
 
   @override
   void initState() {
@@ -41,7 +49,79 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
     _saveTimer?.cancel();
     _scroll.dispose();
     _progress.dispose();
+    _findController.dispose();
     super.dispose();
+  }
+
+  List<int> _matchesFor(String raw) {
+    final query = raw.trim().toLowerCase();
+    if (query.isEmpty) return const [];
+    final tokens = query.split(RegExp(r'\s+')).where((t) => t.isNotEmpty).toList();
+    final out = <int>[];
+    final blocks = ref.read(controllerProvider).blocks;
+    for (var i = 0; i < blocks.length; i++) {
+      final text = blocks[i].source.toLowerCase();
+      if (text.contains(query) || tokens.any((t) => t.length > 1 && text.contains(t))) {
+        out.add(i);
+      }
+    }
+    return out;
+  }
+
+  void _scrollToBlock(int index) {
+    if (!mounted) return;
+    final firstMotion = Motion.of(context, ms: 220);
+    final secondMotion = Motion.of(context, ms: 180);
+    final key = _blockKeys.putIfAbsent(index, GlobalKey.new);
+    setState(() {
+      _targetIndex = index;
+      _targetKey = key;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final ctx = key.currentContext;
+      if (ctx != null) {
+        await Scrollable.ensureVisible(
+          ctx,
+          alignment: 0.08,
+          duration: firstMotion,
+          curve: Motion.curve,
+        );
+        return;
+      }
+      if (!_scroll.hasClients) return;
+      final total = ref.read(controllerProvider).blocks.length;
+      final ratio = total <= 0 ? 0.0 : index / total;
+      final target = (_scroll.position.maxScrollExtent * ratio).clamp(0.0, _scroll.position.maxScrollExtent);
+      _scroll.jumpTo(target);
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+      final ctx2 = key.currentContext;
+      if (ctx2 != null && ctx2.mounted) {
+        await Scrollable.ensureVisible(
+          ctx2,
+          alignment: 0.08,
+          duration: secondMotion,
+          curve: Motion.curve,
+        );
+      }
+    });
+  }
+
+  void _onFindChanged(String value) {
+    final matches = _matchesFor(value);
+    setState(() {
+      _findMatches = matches;
+      _findCursor = 0;
+    });
+    if (matches.isNotEmpty) _scrollToBlock(matches.first);
+  }
+
+  void _findStep(int delta) {
+    if (_findMatches.isEmpty) return;
+    final next = (_findCursor + delta) % _findMatches.length;
+    setState(() => _findCursor = next);
+    _scrollToBlock(_findMatches[next]);
   }
 
   void _onScroll() {
@@ -259,6 +339,23 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
     }
 
     final doc = controller.currentDoc;
+
+    // 搜索结果点进来：定位到包含关键词的第一个区块。
+    final pending = controller.pendingSearchText;
+    if (pending != null && pending.trim().isNotEmpty) {
+      final sig = '${controller.currentDocId}|$pending|${controller.searchJumpSerial}';
+      if (_pendingSearchApplied != sig) {
+        _pendingSearchApplied = sig;
+        controller.pendingSearchText = null;
+        final matches = _matchesFor(pending);
+        if (matches.isNotEmpty) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _scrollToBlock(matches.first);
+          });
+        }
+      }
+    }
+
     _anchorKeys.removeWhere((key, _) => !controller.blocks.any((b) => b.anchor == key && b.anchor.isNotEmpty));
     if (controller.pendingAnchor != null) {
       // 目录面板/文内锚点跳转不经过路由，统一在这里补一次定位
@@ -267,6 +364,48 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
 
     return Column(
       children: [
+        if (_findOpen)
+          Container(
+            color: scheme.surfaceContainerLow,
+            padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
+            child: Row(
+              children: [
+                const Icon(Icons.search_rounded, size: 18),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: TextField(
+                    controller: _findController,
+                    autofocus: true,
+                    onChanged: _onFindChanged,
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      border: InputBorder.none,
+                      hintText: '在当前页面查找',
+                    ),
+                  ),
+                ),
+                Text(
+                  _findMatches.isEmpty ? '0/0' : '${_findCursor + 1}/${_findMatches.length}',
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+                IconButton(
+                  tooltip: '上一处',
+                  onPressed: _findMatches.isEmpty ? null : () => _findStep(-1),
+                  icon: const Icon(Icons.keyboard_arrow_up_rounded, size: 20),
+                ),
+                IconButton(
+                  tooltip: '下一处',
+                  onPressed: _findMatches.isEmpty ? null : () => _findStep(1),
+                  icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 20),
+                ),
+                IconButton(
+                  tooltip: '关闭查找',
+                  onPressed: () => setState(() => _findOpen = false),
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                ),
+              ],
+            ),
+          ),
         SizedBox(
           height: 2,
           child: ValueListenableBuilder<double>(
@@ -287,7 +426,12 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
               controller: _scroll,
               cacheExtent: 2400,
               slivers: [
-                SliverToBoxAdapter(child: _Header(doc: doc)),
+                SliverToBoxAdapter(
+                  child: _Header(
+                    doc: doc,
+                    onFind: () => setState(() => _findOpen = !_findOpen),
+                  ),
+                ),
                 SliverPadding(
                   padding: const EdgeInsets.symmetric(horizontal: 28),
                   sliver: SliverList.builder(
@@ -298,7 +442,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
                           ? null
                           : _anchorKeys.putIfAbsent(block.anchor, () => GlobalKey());
                       return Container(
-                        key: key,
+                        key: _targetIndex == i ? _targetKey : key,
                         constraints: const BoxConstraints(maxWidth: 760),
                         margin: const EdgeInsets.symmetric(vertical: 2),
                         child: DocMarkdown(
@@ -325,9 +469,10 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
 }
 
 class _Header extends ConsumerWidget {
-  const _Header({this.doc});
+  const _Header({this.doc, required this.onFind});
 
   final dynamic doc;
+  final VoidCallback onFind;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -350,6 +495,12 @@ class _Header extends ConsumerWidget {
                   style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
                 ),
               ),
+              if (node != null)
+                IconButton(
+                  tooltip: '在当前页面查找',
+                  onPressed: onFind,
+                  icon: const Icon(Icons.search_rounded, size: 20),
+                ),
               if (node != null)
                 IconButton(
                   tooltip: '收藏',

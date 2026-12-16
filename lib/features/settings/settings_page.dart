@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart' as launcher;
 
 import '../../app/providers.dart';
 import '../../core/app_version.dart';
@@ -14,6 +15,23 @@ import '../speed/speed_ui.dart';
 import '../update/update_ui.dart';
 import 'library_section.dart';
 import 'token_section.dart';
+
+Future<void> _openExternal(BuildContext context, String url) async {
+  try {
+    final ok = await launcher.launchUrl(
+      Uri.parse(url),
+      mode: launcher.LaunchMode.externalApplication,
+    );
+    if (!ok) throw StateError('无法打开链接');
+  } catch (_) {
+    await Clipboard.setData(ClipboardData(text: url));
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('无法打开浏览器，已复制：$url')),
+      );
+    }
+  }
+}
 
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
@@ -151,13 +169,48 @@ class SettingsPage extends ConsumerWidget {
               ),
             ListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('默认分支'),
-              subtitle: Text(config.repo.branch.isEmpty ? '自动探测（default_branch → main → master）' : config.repo.branch),
-              trailing: const Icon(Icons.edit_outlined, size: 18),
+              title: const Text('切换分支'),
+              subtitle: Text(
+                config.repo.branch.isEmpty
+                    ? '自动探测（default_branch → main → master）${controller.ref.isEmpty ? '' : ' · 当前 ${controller.ref}'}'
+                    : '${config.repo.branch}${controller.ref.isEmpty ? '' : ' · 当前 ${controller.ref}'}',
+              ),
+              trailing: const Icon(Icons.swap_horiz_rounded, size: 20),
               onTap: () async {
-                final value = await _promptText(context, '分支名（留空=自动）', config.repo.branch);
-                if (value == null) return;
-                await patch((c) => c.copyWith(repo: c.repo.copyWith(branch: value.trim())));
+                var branches = const <String>[];
+                try {
+                  branches = await controller.branches();
+                } catch (_) {}
+                if (!context.mounted) return;
+                final choice = await showDialog<String>(
+                  context: context,
+                  builder: (ctx) => SimpleDialog(
+                    title: const Text('切换分支'),
+                    children: [
+                      SimpleDialogOption(
+                        onPressed: () => Navigator.pop(ctx, ''),
+                        child: const Text('自动（跟随默认分支）'),
+                      ),
+                      for (final b in branches)
+                        SimpleDialogOption(
+                          onPressed: () => Navigator.pop(ctx, b),
+                          child: Text(b, style: TextStyle(fontWeight: b == controller.ref ? FontWeight.w700 : null)),
+                        ),
+                      SimpleDialogOption(
+                        onPressed: () => Navigator.pop(ctx, '__manual__'),
+                        child: const Text('手动输入分支名…'),
+                      ),
+                    ],
+                  ),
+                );
+                if (!context.mounted || choice == null) return;
+                var value = choice;
+                if (value == '__manual__') {
+                  final typed = await _promptText(context, '分支名（留空=自动）', config.repo.branch);
+                  if (typed == null) return;
+                  value = typed.trim();
+                }
+                await patch((c) => c.copyWith(repo: c.repo.copyWith(branch: value)));
                 await controller.reloadWithConfig();
               },
             ),
@@ -561,6 +614,29 @@ class SettingsPage extends ConsumerWidget {
                 title: Text(scope.label),
                 trailing: Text(controller.estimate(scope).humanBytes),
               ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        SectionCard(
+          title: '作者与项目',
+          icon: Icons.person_outline_rounded,
+          children: [
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const CircleAvatar(child: Icon(Icons.person_rounded)),
+              title: const Text('作者：yaboyabo483'),
+              subtitle: const Text('GitHub 主页 · github.com/yaboyabo483'),
+              trailing: const Icon(Icons.open_in_new_rounded, size: 18),
+              onTap: () => _openExternal(context, 'https://github.com/yaboyabo483'),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.code_rounded),
+              title: const Text('项目仓库'),
+              subtitle: const Text('github.com/yaboyabo483/DocHarbor'),
+              trailing: const Icon(Icons.open_in_new_rounded, size: 18),
+              onTap: () => _openExternal(context, 'https://github.com/yaboyabo483/DocHarbor'),
+            ),
           ],
         ),
       ],

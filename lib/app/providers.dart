@@ -7,6 +7,7 @@ import '../core/boot/prefetch_queue.dart';
 import '../core/config/config_store.dart';
 import '../core/io/download_service.dart';
 import '../core/io/media_cache.dart';
+import '../core/io/offline_archive.dart';
 import '../core/io/portable_paths.dart';
 import '../core/net/ip_override_adapter.dart';
 import '../core/source/chain.dart';
@@ -28,6 +29,7 @@ class AppServices {
     required this.chain,
     required this.media,
     required this.download,
+    required this.archive,
     required this.prefetch,
     required this.connectivity,
     required this.controller,
@@ -45,6 +47,7 @@ class AppServices {
   final SourceChain chain;
   final MediaCache media;
   final DownloadService download;
+  final OfflineArchive archive;
   final PrefetchQueue prefetch;
   final ConnectivityWatcher connectivity;
   final RepoController controller;

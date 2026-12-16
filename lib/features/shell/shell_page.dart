@@ -18,11 +18,12 @@ import '../update/update_watcher.dart';
 import 'speed_watcher.dart';
 
 class ShellPage extends ConsumerStatefulWidget {
-  const ShellPage({super.key, this.initialTab = 0, this.docId, this.anchor});
+  const ShellPage({super.key, this.initialTab = 0, this.docId, this.anchor, this.searchText});
 
   final int initialTab;
   final String? docId;
   final String? anchor;
+  final String? searchText;
 
   @override
   ConsumerState<ShellPage> createState() => _ShellPageState();
@@ -58,19 +59,28 @@ class _ShellPageState extends ConsumerState<ShellPage> {
     if (id == null || !mounted) return;
     final controller = ref.read(controllerProvider);
     if (controller.docs.containsKey(id) && controller.currentDocId != id) {
-      await controller.openDoc(id, anchor: widget.anchor);
+      await controller.openDoc(id, anchor: widget.anchor, searchText: widget.searchText);
     }
   }
 
-  void _openDoc(String id, {String? anchor}) {
-    ref.read(controllerProvider).openDoc(id, anchor: anchor);
+  void _openDoc(String id, {String? anchor, String? searchText}) {
+    ref.read(controllerProvider).openDoc(id, anchor: anchor, searchText: searchText);
     final a = anchor == null ? '' : '&a=${Uri.encodeQueryComponent(anchor)}';
-    context.go('/doc?id=${Uri.encodeQueryComponent(id)}$a');
+    final q = searchText == null || searchText.trim().isEmpty ? '' : '&q=${Uri.encodeQueryComponent(searchText)}';
+    context.go('/doc?id=${Uri.encodeQueryComponent(id)}$a$q');
   }
 
   void _activateReader() {
     _scaffoldKey.currentState?.closeDrawer();
     if (_tab != 0) setState(() => _tab = 0);
+  }
+
+  void _openSettings() {
+    _scaffoldKey.currentState?.closeDrawer();
+    if (_tab != 4) setState(() => _tab = 4);
+    if (GoRouterState.of(context).uri.path != '/settings') {
+      context.go('/settings');
+    }
   }
 
   /// 首启/冷启动解析完成后，如果还没有任何阅读目标，主动打开首页或第一篇。
@@ -119,9 +129,9 @@ class _ShellPageState extends ConsumerState<ShellPage> {
             : _WideTabBody(
                 tab: _tab,
                 onOpenDoc: _openDoc,
-                onOpenSearchDoc: (id) {
+                onOpenSearchDoc: (id, {searchText}) {
                   setState(() => _tab = 0);
-                  _openDoc(id);
+                  _openDoc(id, searchText: searchText);
                 },
                 onBack: () {
                   setState(() => _tab = 0);
@@ -160,6 +170,7 @@ class _ShellPageState extends ConsumerState<ShellPage> {
         appBar: _TopBar(
           onMenu: wide ? null : () => _scaffoldKey.currentState?.openDrawer(),
           onOpenDoc: _openDoc,
+          onSettings: _openSettings,
         ),
         drawer: wide ? null : Drawer(child: SafeArea(child: TreePanel(onOpenDoc: _openDoc, onActivateReader: _activateReader))),
         body: Column(
@@ -199,7 +210,7 @@ class _WideTabBody extends StatelessWidget {
   final int tab;
   final VoidCallback onBack;
   final void Function(String id, {String? anchor}) onOpenDoc;
-  final void Function(String id) onOpenSearchDoc;
+  final void Function(String id, {String? searchText}) onOpenSearchDoc;
 
   static const List<String> _titles = ['阅读', '目录', '搜索', '离线快照', '设置'];
 
@@ -266,7 +277,7 @@ class _NarrowBody extends StatelessWidget {
 
   final int tab;
   final void Function(int) onTab;
-  final void Function(String id, {String? anchor}) onOpenDoc;
+  final void Function(String id, {String? anchor, String? searchText}) onOpenDoc;
 
   @override
   Widget build(BuildContext context) {
@@ -278,9 +289,9 @@ class _NarrowBody extends StatelessWidget {
           onTab(0);
           onOpenDoc(id, anchor: anchor);
         }, onActivateReader: () => onTab(0)),
-        SearchPage(onOpenDoc: (id) {
+        SearchPage(onOpenDoc: (id, {searchText}) {
           onTab(0);
-          onOpenDoc(id);
+          onOpenDoc(id, searchText: searchText);
         }),
         const SnapshotPage(),        const SettingsPage(),
       ],
@@ -289,10 +300,11 @@ class _NarrowBody extends StatelessWidget {
 }
 
 class _TopBar extends ConsumerWidget implements PreferredSizeWidget {
-  const _TopBar({this.onMenu, required this.onOpenDoc});
+  const _TopBar({this.onMenu, required this.onOpenDoc, required this.onSettings});
 
   final VoidCallback? onMenu;
   final void Function(String id, {String? anchor}) onOpenDoc;
+  final VoidCallback onSettings;
 
   @override
   Size get preferredSize => const Size.fromHeight(56);
@@ -381,16 +393,21 @@ class _TopBar extends ConsumerWidget implements PreferredSizeWidget {
         ),
         PopupMenuButton<String>(
           onSelected: (value) {
-            switch (value) {
-              case 'refresh':
-                controller.refresh();
-              case 'settings':
-                context.go('/settings');
-              case 'snapshots':
-                context.go('/snapshots');
-              case 'search':
-                context.go('/search');
-            }
+            // 等菜单路由彻底关闭后再导航：之前同步 go('/settings') 会让
+            // PopupMenuButton 停在关闭中的状态，第二次点就不弹了。
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!context.mounted) return;
+              switch (value) {
+                case 'refresh':
+                  controller.refresh();
+                case 'settings':
+                  onSettings();
+                case 'snapshots':
+                  context.go('/snapshots');
+                case 'search':
+                  context.go('/search');
+              }
+            });
           },
           itemBuilder: (context) => const [
             PopupMenuItem(value: 'refresh', child: Text('刷新')),

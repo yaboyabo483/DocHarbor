@@ -6,12 +6,12 @@
 
 **把 GitHub 上的资料库，读成一本书。**
 
-一个可移植的 GitHub 国内加速阅读器 · Windows / Android 单代码库
+一个可移植的 GitHub 资料库阅读器 · Windows / Android 单代码库
 
 [![Flutter](https://img.shields.io/badge/Flutter-3.50-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
 [![Platform](https://img.shields.io/badge/Windows%20%7C%20Android-x64%20%2F%20arm64-2B3A8F)](#安装)
 [![CI](https://github.com/yaboyabo483/DocHarbor/actions/workflows/ci.yml/badge.svg)](https://github.com/yaboyabo483/DocHarbor/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/tests-106%20passed-2ea44f)](test)
+[![Tests](https://img.shields.io/badge/tests-107%20passed-2ea44f)](test)
 [![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-orange)](LICENSE)
 
 </div>
@@ -49,7 +49,7 @@ DocHarbor 把这类仓库当成一本书来读：
 
 - 应用进入书架后闲时检查 GitHub 最新 Release，弹出更新内容；下载前并发探测各镜像前 64KB（约 3 秒），自动选最快链路，慢链路自动切走
 - 大于 3 MB 的文件优先镜像下载；超过 8 MB 自动多连接分片并行下载
-- 设置 → 离线资料库 → 「一键离线当前仓库」可在后台全量下载整库正文与图片
+- 设置 → 离线资料库 → 「一键离线当前仓库」走镜像站下载 GitHub 代码页 ZIP，解压后整库正文、图片、附件全部本地化
 - 设置里可手动「检查更新」
 - 支持保存多个在线仓库，在设置 → 资料库 → 常用资料库里随时切换或删除；本地缓存不会被删除
 
@@ -70,7 +70,8 @@ DocHarbor 把这类仓库当成一本书来读：
 - SQLite FTS5 全文索引（缺 FTS5 自动降级 LIKE），离线也能搜
 - **多个资料库并存**：切换仓库不删除旧的离线内容，设置里可随时切回
 - **离线资料库管理**：列出本机已缓存的库（篇数 / 体积 / 分支），可导出为 zip（正文 + 图片 + manifest.json），也可手动删除
-- **自动离线库**：打开开关后，进入资料库即在后台把整库正文与图片存到本地
+- **自动离线库**：打开开关后，进入资料库即在后台下载整库 ZIP 并解压到本地，图片等资源一并离线
+- **默认不落盘页面**：自动离线关闭时，阅读正文与图片只放内存，不写本地数据库/附件缓存
 - **一键离线阅读**：主页右上角的离线按钮，点一下就不再发任何网络请求
 
 ### 加速
@@ -92,7 +93,7 @@ DocHarbor 把这类仓库当成一本书来读：
 ## 安装
 
 发行包在 [Releases](https://github.com/yaboyabo483/DocHarbor/releases/latest)：
-`DocHarbor-1.0.20-windows-x64-portable.zip` / `docharbor-1.0.20.apk`。
+`DocHarbor-1.0.21-windows-x64-portable.zip` / `docharbor-1.0.21.apk`。
 
 ### Windows（便携版）
 
@@ -200,7 +201,7 @@ apksigner verify --print-certs docharbor-signed.apk
 
 ```bash
 flutter analyze        # 必须 0 issue
-flutter test           # 86 个用例，含真 SQLite 集成与渲染断言
+flutter test           # 107 个用例，含真 SQLite 集成与渲染断言
 ```
 
 ### 5. 发布前净化（可选，但本项目一直在做）
@@ -262,7 +263,7 @@ SNI、证书校验全部保持原域名。实测：只把裸 Socket 交回去、
 ## 测试
 
 ```
-flutter test   →  106 passed
+flutter test   →  107 passed
 ```
 
 覆盖：锚点生成（含中文与重名）、链接解析（`./` `../` 根路径 大小写 断链 越界）、

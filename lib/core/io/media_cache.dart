@@ -50,6 +50,9 @@ class MediaCache {
   final Map<String, Uint8List> _memory = {};
   int _memoryBytes = 0;
 
+  /// 自动离线关闭时不把网络图片落盘，只在本次会话内存里缓存。
+  bool persistToDisk = true;
+
   bool get rawAvailable {
     final until = _rawDownUntil;
     return until == null || DateTime.now().isAfter(until);
@@ -82,6 +85,18 @@ class MediaCache {
     final cached = _memory[url];
     if (cached != null && !refresh) return cached;
 
+    // 离线仓库解压出的图片：直接读本地文件，不落附件缓存。
+    if (url.startsWith('file://')) {
+      try {
+        final data = await File.fromUri(Uri.parse(url)).readAsBytes();
+        _remember(url, data);
+        return data;
+      } catch (e) {
+        Log.w('media', '读本地图片失败：$e');
+        return null;
+      }
+    }
+
     final file = _fileFor(url);
     if (!refresh && await file.exists()) {
       try {
@@ -113,11 +128,13 @@ class MediaCache {
         if (raw == null || raw.isEmpty) continue;
         final data = Uint8List.fromList(raw);
         _remember(url, data);
-        try {
-          await file.parent.create(recursive: true);
-          await file.writeAsBytes(data, flush: false);
-        } catch (e) {
-          Log.w('media', '写缓存失败：$e');
+        if (persistToDisk) {
+          try {
+            await file.parent.create(recursive: true);
+            await file.writeAsBytes(data, flush: false);
+          } catch (e) {
+            Log.w('media', '写缓存失败：$e');
+          }
         }
         if (i > 0) Log.i('media', '取图成功（第 ${i + 1} 条链路：${_labelOf(i)}）');
         return data;

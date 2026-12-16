@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -29,6 +30,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
   Timer? _saveTimer;
   String? _lastDocId;
   final Map<int, GlobalKey> _blockKeys = {};
+  final GlobalKey _sliverKey = GlobalKey();
   GlobalKey? _targetKey;
   int? _targetIndex;
   String? _pendingSearchApplied;
@@ -94,16 +96,47 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
       final ratio = total <= 0 ? 0.0 : index / total;
       final target = (_scroll.position.maxScrollExtent * ratio).clamp(0.0, _scroll.position.maxScrollExtent);
       _scroll.jumpTo(target);
-      await WidgetsBinding.instance.endOfFrame;
-      if (!mounted) return;
-      final ctx2 = key.currentContext;
-      if (ctx2 != null && ctx2.mounted) {
-        await Scrollable.ensureVisible(
-          ctx2,
-          alignment: 0.08,
-          duration: secondMotion,
-          curve: Motion.curve,
-        );
+
+      // 懒加载列表里目标块可能还没构建：根据当前已构建的首/尾块反复修正，
+      // 直到目标进入构建范围，再用 ensureVisible 精确对齐。
+      for (var attempt = 0; attempt < 8; attempt++) {
+        await WidgetsBinding.instance.endOfFrame;
+        if (!mounted) return;
+        final targetCtx = key.currentContext;
+        if (targetCtx != null && targetCtx.mounted) {
+          await Scrollable.ensureVisible(
+            targetCtx,
+            alignment: 0.08,
+            duration: secondMotion,
+            curve: Motion.curve,
+          );
+          return;
+        }
+        final ro = _sliverKey.currentContext?.findRenderObject();
+        if (ro is! RenderSliverMultiBoxAdaptor || !_scroll.hasClients) return;
+        final firstBox = ro.firstChild;
+        final lastBox = ro.lastChild;
+        if (firstBox == null || lastBox == null) return;
+        final first = ro.indexOf(firstBox);
+        final last = ro.indexOf(lastBox);
+        if (first < 0 || last < 0) return;
+        final pos = _scroll.position;
+        final blocks = ref.read(controllerProvider).blocks.length.clamp(1, 1 << 20);
+        if (index > last) {
+          final span = (blocks - last).clamp(1, blocks);
+          final step = pos.maxScrollExtent * ((index - last) / span).clamp(0.0, 1.0);
+          final next = (pos.pixels + step).clamp(0.0, pos.maxScrollExtent);
+          if ((next - pos.pixels).abs() < 1) return;
+          _scroll.jumpTo(next);
+        } else if (index < first) {
+          final span = first.clamp(1, blocks);
+          final step = pos.maxScrollExtent * ((first - index) / span).clamp(0.0, 1.0);
+          final next = (pos.pixels - step).clamp(0.0, pos.maxScrollExtent);
+          if ((next - pos.pixels).abs() < 1) return;
+          _scroll.jumpTo(next);
+        } else {
+          return;
+        }
       }
     });
   }
@@ -435,6 +468,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage> {
                 SliverPadding(
                   padding: const EdgeInsets.symmetric(horizontal: 28),
                   sliver: SliverList.builder(
+                    key: _sliverKey,
                     itemCount: controller.blocks.length,
                     itemBuilder: (context, i) {
                       final block = controller.blocks[i];
